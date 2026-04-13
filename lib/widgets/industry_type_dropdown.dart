@@ -19,7 +19,7 @@ class IndustryTypeDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<String?>(
-      value: value,
+      initialValue: value,
       isDense: dense,
       isExpanded: true,
       decoration: InputDecoration(

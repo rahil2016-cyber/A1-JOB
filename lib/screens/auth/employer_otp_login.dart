@@ -6,6 +6,7 @@ import '../../widgets/otp_input_field.dart';
 import '../../utils/app_colors.dart';
 import '../employer/employer_home.dart';
 import '../../widgets/app_logo.dart';
+import '../../widgets/brand_dream_job_tagline.dart';
 import 'register_screen.dart';
 
 class EmployerOtpLoginScreen extends StatefulWidget {
@@ -46,19 +47,25 @@ class _EmployerOtpLoginScreenState extends State<EmployerOtpLoginScreen> {
               const SizedBox(height: 20),
 
               // Logo and app name
-              Row(
+              const Row(
                 children: [
-                   const AppLogo(),
-                   const SizedBox(width: 12),
-                   Text(
-                     'JOBALLOCATE',
-                     style: textTheme.headlineSmall?.copyWith(
-                       fontWeight: FontWeight.w900,
-                       color: AppColors.primary,
-                       letterSpacing: 0.5,
-                     ),
-                   ),
+                   AppLogo(),
                 ],
+              ),
+              const SizedBox(height: 16),
+              BrandDreamJobTagline(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                textAlign: TextAlign.start,
+                headlineStyle: textTheme.titleSmall?.copyWith(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+                taglineStyle: textTheme.titleSmall?.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+                spacing: 6,
               ),
               const SizedBox(height: 24),
 

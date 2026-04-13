@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../services/company_api_service.dart';
+import '../../services/company_subscription_api_service.dart';
 import '../../utils/app_colors.dart';
+import '../../constants/employer_status_labels.dart';
 import '../../widgets/industry_type_dropdown.dart';
 
 /// Maps UI dropdown values to API strings (Laravel accepts any string ≤64 chars).
@@ -36,6 +38,20 @@ String _experienceApi(String ui) {
       return 'lead';
     default:
       return ui;
+  }
+}
+
+String _workModeApi(String ui) {
+  switch (ui) {
+    case 'office':
+      return 'office';
+    case 'home':
+      return 'home';
+    case 'hybrid':
+    case 'both':
+      return 'hybrid';
+    default:
+      return 'office';
   }
 }
 
@@ -81,13 +97,18 @@ class _PostJobScreenState extends State<PostJobScreen> {
   final _salaryMinController = TextEditingController();
   final _salaryMaxController = TextEditingController();
   final _skillsController = TextEditingController();
+  final _benefitsController = TextEditingController();
+  final _salaryInsightsController = TextEditingController();
 
   String _selectedJobType = 'full_time';
   String _selectedExperience = 'mid';
+  String _selectedWorkMode = 'office';
   String? _industryType;
 
   final List<String> _addedSkills = [];
   bool _submitting = false;
+  bool _isVerified = false;
+  final _companyAboutController = TextEditingController();
 
   /// Local date/time for application deadline (optional).
   DateTime? _deadline;
@@ -108,6 +129,7 @@ class _PostJobScreenState extends State<PostJobScreen> {
   @override
   void initState() {
     super.initState();
+    _fetchProfileData();
     final j = widget.existingJob;
     if (j == null) return;
     _titleController.text = j['title']?.toString() ?? '';
@@ -120,6 +142,18 @@ class _PostJobScreenState extends State<PostJobScreen> {
     if (sx != null) _salaryMaxController.text = sx.toString();
     _selectedJobType = _employmentFromApi(j['employment_type']?.toString());
     _selectedExperience = _experienceFromApi(j['experience_level']?.toString());
+    final rawWorkMode =
+        j['mode_of_work']?.toString() ?? j['work_mode']?.toString();
+    final wm = rawWorkMode?.trim().toLowerCase();
+    if (wm == null || wm.isEmpty) {
+      _selectedWorkMode = 'office';
+    } else if (wm == 'both') {
+      _selectedWorkMode = 'hybrid';
+    } else if (wm == 'office' || wm == 'home' || wm == 'hybrid') {
+      _selectedWorkMode = wm;
+    } else {
+      _selectedWorkMode = 'office';
+    }
     final skills = j['skills'];
     if (skills is List) {
       for (final s in skills) {
@@ -139,6 +173,36 @@ class _PostJobScreenState extends State<PostJobScreen> {
     }
     final itk = j['industry_type']?.toString();
     _industryType = (itk != null && itk.isNotEmpty) ? itk : null;
+    _benefitsController.text = j['benefits']?.toString() ?? '';
+    _salaryInsightsController.text = j['salary_insights']?.toString() ?? '';
+    _companyAboutController.text = j['about_company']?.toString() ?? '';
+  }
+
+  Future<void> _fetchProfileData() async {
+    try {
+      final profile = await _api.getProfile();
+      if (mounted) {
+        setState(() {
+          _isVerified = profile['verification_status'] == 'verified';
+          if (_companyAboutController.text.trim().isEmpty) {
+            _companyAboutController.text =
+                profile['about_company']?.toString() ??
+                profile['company_bio']?.toString() ??
+                profile['description']?.toString() ??
+                '';
+          }
+          if (_benefitsController.text.trim().isEmpty) {
+            _benefitsController.text = profile['benefits']?.toString() ?? '';
+          }
+          if (_salaryInsightsController.text.trim().isEmpty) {
+            _salaryInsightsController.text =
+                profile['salary_insights']?.toString() ??
+                profile['perks']?.toString() ??
+                '';
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -173,31 +237,32 @@ class _PostJobScreenState extends State<PostJobScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.accentLight,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.tips_and_updates_rounded,
-                        color: AppColors.accent, size: 22),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Unverified companies may need admin approval before the job is published.',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: AppColors.accent,
-                          fontWeight: FontWeight.w600,
+              if (!_isVerified) ...[
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.accentLight,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.tips_and_updates_rounded,
+                          color: AppColors.primary, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Unverified companies may need admin approval before the job is published.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-
-              const SizedBox(height: 28),
+                const SizedBox(height: 28),
+              ],
 
               _buildLabel('Job Title *'),
               const SizedBox(height: 10),
@@ -278,6 +343,20 @@ class _PostJobScreenState extends State<PostJobScreen> {
                     ),
                   ),
                 ],
+              ),
+
+              const SizedBox(height: 24),
+
+              _buildLabel('Mode of work'),
+              const SizedBox(height: 10),
+              _buildDropdown(
+                value: _selectedWorkMode,
+                items: const {
+                  'office': 'Work from office',
+                  'home': 'Work from home',
+                  'hybrid': 'Both (hybrid)',
+                },
+                onChanged: (v) => setState(() => _selectedWorkMode = v!),
               ),
 
               const SizedBox(height: 24),
@@ -440,7 +519,7 @@ class _PostJobScreenState extends State<PostJobScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
-                        color: AppColors.accentLight,
+                        color: AppColors.primary.withOpacity(0.08),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -451,7 +530,7 @@ class _PostJobScreenState extends State<PostJobScreen> {
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.accent,
+                              color: AppColors.primary,
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -460,7 +539,7 @@ class _PostJobScreenState extends State<PostJobScreen> {
                               setState(() => _addedSkills.remove(skill));
                             },
                             child: const Icon(Icons.close_rounded,
-                                size: 16, color: AppColors.accent),
+                                size: 16, color: AppColors.primary),
                           ),
                         ],
                       ),
@@ -499,6 +578,51 @@ class _PostJobScreenState extends State<PostJobScreen> {
                 ),
               ),
 
+              const SizedBox(height: 24),
+
+              _buildLabel('Company Benefits'),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _benefitsController,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText: 'Health insurance, free snacks, remote options...',
+                  alignLabelWithHint: true,
+                  prefixIcon: Icon(Icons.card_giftcard_rounded,
+                      color: AppColors.primary, size: 20),
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              _buildLabel('Salary Insights & Perks'),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _salaryInsightsController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'Performance bonus, stock options, travel allowance...',
+                  alignLabelWithHint: true,
+                  prefixIcon: Icon(Icons.insights_rounded,
+                      color: AppColors.primary, size: 20),
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              _buildLabel('About Company'),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _companyAboutController,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText: 'Describe your company culture, mission, and focus...',
+                  alignLabelWithHint: true,
+                  prefixIcon: Icon(Icons.business_rounded,
+                      color: AppColors.primary, size: 20),
+                ),
+              ),
+
               const SizedBox(height: 36),
 
               SizedBox(
@@ -507,13 +631,13 @@ class _PostJobScreenState extends State<PostJobScreen> {
                 child: ElevatedButton(
                   onPressed: _submitting ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
+                    backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    disabledBackgroundColor: AppColors.accent.withOpacity(0.5),
+                    disabledBackgroundColor: AppColors.primary.withOpacity(0.5),
                   ),
                   child: _submitting
                       ? const SizedBox(
@@ -586,8 +710,138 @@ class _PostJobScreenState extends State<PostJobScreen> {
     });
   }
 
+  Future<bool> _ensureCanCreateJob() async {
+    if (_isEdit) return true;
+
+    try {
+      final profile = await _api.getProfile();
+      final vStatus = profile['verification_status']?.toString();
+      if (vStatus == null ||
+          vStatus.trim().isEmpty ||
+          vStatus.trim() != CompanyVerificationValue.verified) {
+        if (!mounted) return false;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Without company approval, you can’t post jobs.',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+
+      final jobsRes = await _api.listJobPosts(perPage: 5);
+      final items = (jobsRes['items'] as List?)?.cast<Map<String, dynamic>>() ??
+          const <Map<String, dynamic>>[];
+      final hasAnyJob = items.isNotEmpty;
+      if (!hasAnyJob) return true; // first job is free
+
+      final subApi = CompanySubscriptionApiService.instance;
+      final offer = await subApi.getOffer();
+      final verified = offer['verified'] == true;
+      if (!verified) {
+        if (!mounted) return false;
+        final message = offer['message']?.toString().trim().isNotEmpty == true
+            ? offer['message'].toString()
+            : 'Subscription verification required.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+
+      final first = offer['first_month'];
+      final firstMap = first is Map ? first as Map : <dynamic, dynamic>{};
+      final alreadyPurchased = firstMap['already_purchased'] == true;
+      if (alreadyPurchased) return true;
+
+      final eligibleFree = firstMap['is_free_eligible'] == true;
+      final suggestedCode = firstMap['suggested_coupon_code']?.toString();
+
+      final proceedData = await showDialog<Map<String, dynamic>?>(
+        context: context,
+        builder: (ctx) {
+          final couponController = TextEditingController(
+            text: suggestedCode ?? '',
+          );
+          return StatefulBuilder(
+            builder: (ctx, setStateDialog) => AlertDialog(
+              title: const Text('Job posting requires activation'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    eligibleFree && (suggestedCode?.isNotEmpty == true)
+                        ? 'Activate your first month (coupon available) to post jobs.'
+                        : 'Pay ₹399 to post jobs.',
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: couponController,
+                    decoration: const InputDecoration(
+                      labelText: 'Coupon code (optional)',
+                      hintText: 'Enter coupon code',
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, null),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop<Map<String, dynamic>>(
+                    ctx,
+                    {
+                      'coupon': couponController.text.trim(),
+                    },
+                  ),
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (proceedData == null || !mounted) return false;
+
+      final manualCoupon = (proceedData['coupon'] as String?)?.trim();
+      final couponToUse = (manualCoupon != null && manualCoupon.isNotEmpty)
+          ? manualCoupon
+          : suggestedCode;
+
+      if (eligibleFree && (couponToUse?.isNotEmpty == true)) {
+        await subApi.purchase(couponCode: couponToUse);
+      } else {
+        await subApi.purchase(
+          couponCode:
+              (couponToUse != null && couponToUse.isNotEmpty) ? couponToUse : null,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not start activation: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
+    }
+  }
+
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final allowed = await _ensureCanCreateJob();
+    if (!allowed) return;
 
     final maxRaw = _maxApplicationsController.text.trim();
     int? maxApplicants;
@@ -616,18 +870,28 @@ class _PostJobScreenState extends State<PostJobScreen> {
         'employment_type': _employmentTypeApi(_selectedJobType),
         'experience_level': _experienceApi(_selectedExperience),
         'industry_type': _industryType,
+        'mode_of_work': _workModeApi(_selectedWorkMode),
         'currency': 'INR',
         'requirements': _requirementsController.text.trim().isEmpty
             ? null
             : _requirementsController.text.trim(),
         'salary_min': _parseSalary(_salaryMinController.text),
         'salary_max': _parseSalary(_salaryMaxController.text),
+        'benefits': _benefitsController.text.trim().isEmpty
+            ? null
+            : _benefitsController.text.trim(),
+        'salary_insights': _salaryInsightsController.text.trim().isEmpty
+            ? null
+            : _salaryInsightsController.text.trim(),
+        'about_company': _companyAboutController.text.trim().isEmpty
+            ? null
+            : _companyAboutController.text.trim(),
         'skills': _addedSkills.isEmpty ? null : List<String>.from(_addedSkills),
       };
 
       if (_isEdit) {
         body['application_deadline_at'] =
-            _deadline != null ? _deadline!.toUtc().toIso8601String() : null;
+            _deadline?.toUtc().toIso8601String();
         body['max_applications'] = maxApplicants;
         body.removeWhere(
           (k, v) =>
@@ -743,6 +1007,7 @@ class _PostJobScreenState extends State<PostJobScreen> {
     _salaryMinController.dispose();
     _salaryMaxController.dispose();
     _skillsController.dispose();
+    _companyAboutController.dispose();
     _maxApplicationsController.dispose();
     super.dispose();
   }

@@ -82,38 +82,25 @@ class SeekerProfileSummary {
       ? '—'
       : '${d.day}/${d.month}/${d.year}';
 
+  /// Shown on Plans & packages. Job credits only — resume builder + AI are free; PDF is ₹20 on export.
   String get statusLine {
     final now = DateTime.now();
     final jobActive = applicationsRemaining != null &&
         applicationsRemaining! > 0 &&
         jobCreditsExpiresAt != null &&
         jobCreditsExpiresAt!.isAfter(now);
-    final resActive = resumeBuildsRemaining != null &&
-        resumeBuildsRemaining! > 0 &&
-        resumeCreditsExpiresAt != null &&
-        resumeCreditsExpiresAt!.isAfter(now);
 
-    if (!jobActive && !resActive) {
-      return 'No active job or resume credits — choose a plan below (or pay ₹20 per resume in Resume).';
+    if (!jobActive) {
+      if (applicationsRemaining != null &&
+          applicationsRemaining! > 0 &&
+          jobCreditsExpiresAt != null) {
+        return 'Job applications expired (${_fmt(jobCreditsExpiresAt)}). '
+            'Resume builder and AI are free; pay ₹20 only when you download a resume PDF.';
+      }
+      return 'No active job credits — pick a plan below. '
+          'Resume builder and AI are free; pay ₹20 only when you download a resume PDF.';
     }
 
-    final parts = <String>[];
-    if (jobActive) {
-      parts.add(
-        '${applicationsRemaining!} job application${applicationsRemaining == 1 ? '' : 's'} · expires ${_fmt(jobCreditsExpiresAt)}',
-      );
-    } else if (applicationsRemaining != null && applicationsRemaining! > 0) {
-      parts.add('Job applications expired (${_fmt(jobCreditsExpiresAt)})');
-    }
-
-    if (resActive) {
-      parts.add(
-        '${resumeBuildsRemaining!} resume build${resumeBuildsRemaining == 1 ? '' : 's'} · expires ${_fmt(resumeCreditsExpiresAt)}',
-      );
-    } else if (resumeBuildsRemaining != null && resumeBuildsRemaining! > 0) {
-      parts.add('Resume credits expired (${_fmt(resumeCreditsExpiresAt)})');
-    }
-
-    return parts.join('\n');
+    return 'You have ${applicationsRemaining!} job credit${applicationsRemaining == 1 ? '' : 's'} left';
   }
 }

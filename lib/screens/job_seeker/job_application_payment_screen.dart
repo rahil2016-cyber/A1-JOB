@@ -9,12 +9,12 @@ class JobApplicationPaymentScreen extends StatefulWidget {
   final String resumeId;
 
   const JobApplicationPaymentScreen({
-    Key? key,
+    super.key,
     required this.job,
     required this.userId,
     required this.token,
     required this.resumeId,
-  }) : super(key: key);
+  });
 
   @override
   State<JobApplicationPaymentScreen> createState() =>

@@ -49,6 +49,12 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
         _loading = false;
       });
 
+      final logo = c['company_logo_url']?.toString() ??
+          c['company_logo']?.toString();
+      if (logo != null && logo.trim().isNotEmpty) {
+        AppSession.companyLogoNotifier.value = logo.trim();
+      }
+
       // Subscription offer endpoint already checks verification status.
       try {
         final o = await _subApi.getOffer();
@@ -107,7 +113,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
     if (_loading) {
       return const Scaffold(
         backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+        body: Center(child: CircularProgressIndicator(color: AppColors.primary)),
       );
     }
 
@@ -132,6 +138,16 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
 
     final c = _company!;
     final name = c['name']?.toString() ?? 'Company';
+    final rawLogo = c['company_logo_url']?.toString() ?? c['company_logo']?.toString();
+    final trimmedLogo = rawLogo?.trim() ?? '';
+    final companyLogoUrl =
+        trimmedLogo.isNotEmpty &&
+                (trimmedLogo.startsWith('http://') ||
+                    trimmedLogo.startsWith('https://'))
+            ? trimmedLogo
+            : null;
+    final labelWidth =
+        (MediaQuery.of(context).size.width * 0.34).clamp(90.0, 150.0);
     final initials = name.isNotEmpty
         ? name.split(' ').map((e) => e.isNotEmpty ? e[0] : '').take(2).join()
         : 'C';
@@ -149,33 +165,56 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
           SliverAppBar(
             expandedHeight: 220,
             pinned: true,
-            backgroundColor: AppColors.accent,
+            backgroundColor: AppColors.primary,
             flexibleSpace: FlexibleSpaceBar(
               background: Container(
                 decoration: const BoxDecoration(
-                  gradient: AppColors.accentGradient,
+                  gradient: AppColors.primaryGradient,
                 ),
                 child: SafeArea(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 80,
-                        height: 80,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Center(
-                          child: Text(
-                            initials.toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.accent,
+                      ValueListenableBuilder<String?>(
+                        valueListenable: AppSession.companyLogoNotifier,
+                        builder: (context, logoUrl, _) {
+                          return Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
                             ),
-                          ),
-                        ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(20),
+                              child: (logoUrl != null && logoUrl.isNotEmpty)
+                                  ? Image.network(
+                                      logoUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Center(
+                                        child: Text(
+                                          initials.toUpperCase(),
+                                          style: const TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.primary,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        initials.toUpperCase(),
+                                        style: const TextStyle(
+                                          fontSize: 28,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       Text(
@@ -227,10 +266,10 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.accentLight.withOpacity(0.4),
+                          color: AppColors.primary.withOpacity(0.05),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: AppColors.accent.withOpacity(0.25),
+                            color: AppColors.primary.withOpacity(0.2),
                           ),
                         ),
                         child: Column(
@@ -240,7 +279,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                               children: [
                                 Icon(
                                   Icons.pie_chart_outline_rounded,
-                                  color: AppColors.accent,
+                                  color: AppColors.primary,
                                   size: 22,
                                 ),
                                 const SizedBox(width: 8),
@@ -255,7 +294,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                                   '$completion%',
                                   style: textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w900,
-                                    color: AppColors.accent,
+                                    color: AppColors.primary,
                                   ),
                                 ),
                               ],
@@ -267,7 +306,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                                 value: (completion.clamp(0, 100)) / 100,
                                 minHeight: 8,
                                 backgroundColor: Colors.white,
-                                color: AppColors.accent,
+                                color: AppColors.primary,
                               ),
                             ),
                             if (completion < 80) ...[
@@ -310,25 +349,41 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                         _row(
                           'Industry / sector',
                           industryTypeLabel(c['industry_type']?.toString()),
+                          labelWidth: labelWidth,
                         ),
                         _row(
                           'Industry notes',
                           (c['industry']?.toString().trim().isNotEmpty == true)
                               ? c['industry'].toString()
                               : '—',
+                          labelWidth: labelWidth,
                         ),
-                        _row('Website', c['website']?.toString() ?? '—'),
-                        _row('GST', c['gst_number']?.toString() ?? '—'),
-                        _row('Location', c['location']?.toString() ?? '—'),
+                        _row(
+                          'Website',
+                          c['website']?.toString() ?? '—',
+                          labelWidth: labelWidth,
+                        ),
+                        _row(
+                          'GST',
+                          c['gst_number']?.toString() ?? '—',
+                          labelWidth: labelWidth,
+                        ),
+                        _row(
+                          'Location',
+                          c['location']?.toString() ?? '—',
+                          labelWidth: labelWidth,
+                        ),
                         _row(
                           'Established',
                           c['established_year'] != null
                               ? c['established_year'].toString()
                               : '—',
+                          labelWidth: labelWidth,
                         ),
                         _row(
                           'Verification',
                           CompanyVerificationValue.label(vStatus),
+                          labelWidth: labelWidth,
                         ),
                       ],
                     ),
@@ -360,10 +415,11 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                   ),
                   const SizedBox(height: 16),
                   _section(
-                    'Company bio',
+                    'About company',
                     Icons.article_outlined,
                     Text(
-                      c['company_bio']?.toString() ??
+                      c['about_company']?.toString() ??
+                          c['company_bio']?.toString() ??
                           'Tell your story — culture, mission, team size.',
                       style: textTheme.bodyMedium?.copyWith(
                         color: AppColors.textSecondary,
@@ -371,6 +427,24 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  if ((c['benefits']?.toString().isNotEmpty == true) ||
+                      (c['salary_insights']?.toString().isNotEmpty == true)) ...[
+                    _section(
+                      'Benefits & Perks',
+                      Icons.card_giftcard_rounded,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (c['benefits']?.toString().isNotEmpty == true)
+                            _bulletedList(c['benefits'].toString(), textTheme),
+                          if (c['salary_insights']?.toString().isNotEmpty == true)
+                            _bulletedList(c['salary_insights'].toString(), textTheme),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   const SizedBox(height: 16),
                   _section(
                     'Team',
@@ -417,7 +491,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
       return const SizedBox(
         height: 42,
         child: Center(
-          child: CircularProgressIndicator(color: AppColors.accent),
+          child: CircularProgressIndicator(color: AppColors.primary),
         ),
       );
     }
@@ -484,13 +558,14 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
             label: const Text('History'),
           ),
         ),
-        Text(
-          message ?? '—',
-          style: textTheme.bodyMedium?.copyWith(
-            color: AppColors.textSecondary,
-            height: 1.5,
+        if (!alreadyPurchased && message != null)
+          Text(
+            message,
+            style: textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
           ),
-        ),
         if (!verified) ...[
           const SizedBox(height: 10),
           Text(
@@ -501,9 +576,10 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
           const SizedBox(height: 12),
           if (alreadyPurchased) ...[
             Text(
-              'Next month price: ₹${monthlyPriceInr ?? 399}/month',
+              'Get 1 Job Posting @ just 399',
               style: textTheme.bodyMedium?.copyWith(
                 color: AppColors.textPrimary,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
@@ -513,7 +589,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
               Text(
                 'Use coupon: $suggestedCode',
                 style: textTheme.bodyMedium?.copyWith(
-                  color: AppColors.accent,
+                  color: AppColors.primary,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -544,7 +620,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                   }
                 },
                 icon: const Icon(Icons.shopping_bag_rounded),
-                label: const Text('Activate 1st month'),
+                label: const Text('Get 1 Job Posting @ just 399 (Free)'),
               ),
             ),
           ],
@@ -575,7 +651,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
                   }
                 },
                 icon: const Icon(Icons.shopping_bag_rounded),
-                label: const Text('Pay ₹399 for 1st month'),
+                label: const Text('Get 1 Job Posting @ just 399'),
               ),
             ),
           ],
@@ -606,7 +682,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
         ),
         child: Column(
           children: [
-            Icon(icon, color: AppColors.accent, size: 24),
+            Icon(icon, color: AppColors.primary, size: 24),
             const SizedBox(height: 8),
             Text(
               label,
@@ -642,7 +718,7 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, color: AppColors.accent, size: 22),
+              Icon(icon, color: AppColors.primary, size: 22),
               const SizedBox(width: 10),
               Text(
                 title,
@@ -661,14 +737,14 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
     );
   }
 
-  Widget _row(String label, String value) {
+  Widget _row(String label, String value, {required double labelWidth}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 110,
+            width: labelWidth,
             child: Text(
               label,
               style: const TextStyle(
@@ -729,11 +805,11 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
               children: [
                 CircleAvatar(
                   radius: 22,
-                  backgroundColor: AppColors.accentLight,
+                  backgroundColor: AppColors.primary.withOpacity(0.08),
                   child: Text(
                     _teamInitial(m['name']?.toString()),
                     style: const TextStyle(
-                      color: AppColors.accent,
+                      color: AppColors.primary,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -773,6 +849,46 @@ class _EmployerProfileScreenState extends State<EmployerProfileScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _bulletedList(String text, TextTheme textTheme) {
+    final lines = text
+        .split(RegExp(r'[\n•]'))
+        .where((s) => s.trim().isNotEmpty)
+        .map((s) => s.trim())
+        .toList();
+    if (lines.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: lines.map((line) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Icon(Icons.circle, size: 5, color: AppColors.primary),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    line,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 }

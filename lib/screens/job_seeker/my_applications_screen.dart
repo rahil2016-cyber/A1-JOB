@@ -92,7 +92,9 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'Track status, employer messages, and cover letters.',
-                    style: textTheme.bodyMedium,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -177,8 +179,7 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                                   ],
                                 )
                               : ListView.builder(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 20),
+                                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
                                   itemCount: list.length,
                                   itemBuilder: (context, index) {
                                     return _buildApplicationCard(list[index]);
@@ -206,8 +207,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
         child: Text(
           '$label ($count)',
           style: TextStyle(
-            color: sel ? Colors.white : AppColors.textSecondary,
-            fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+            color: sel ? Colors.white : AppColors.textPrimary,
+            fontWeight: sel ? FontWeight.w800 : FontWeight.w700,
             fontSize: 12,
           ),
         ),
@@ -245,8 +246,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
               label,
               style: const TextStyle(
                 fontSize: 11,
-                color: AppColors.textHint,
-                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
@@ -262,12 +263,25 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     final hasNote = app.notes != null && app.notes!.trim().isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+          border: Border.all(color: const Color(0xFFF1F5F9)),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
           onTap: () async {
             final changed = await Navigator.of(context).push<bool>(
               MaterialPageRoute(
@@ -282,6 +296,7 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
                       width: 48,
@@ -321,25 +336,35 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                             app.companyName,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppColors.textSecondary,
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: app.getStatusColor().withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        app.getStatusLabel(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: app.getStatusColor(),
+                    const SizedBox(width: 10),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: app.getStatusColor().withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          app.getStatusLabel(),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: app.getStatusColor(),
+                          ),
                         ),
                       ),
                     ),
@@ -350,7 +375,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                   'Applied ${DateFormat('MMM d, y').format(app.appliedAt)}',
                   style: const TextStyle(
                     fontSize: 12,
-                    color: AppColors.textHint,
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 if (hasNote) ...[
@@ -359,7 +385,7 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.06),
+                      color: const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Column(
@@ -370,7 +396,7 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.textHint,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -412,6 +438,7 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }

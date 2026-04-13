@@ -1,14 +1,25 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import '../../constants/industry_types.dart';
 import '../../main.dart' show RoleSelectionScreen;
+import '../../models/json_resume.dart';
+import '../../models/resume_template.dart';
 import '../../services/app_session.dart';
 import '../../services/job_seeker_api_service.dart';
 import '../../utils/app_colors.dart';
+import '../../utils/media_url.dart';
+import '../../utils/resume_draft_utils.dart';
+import '../../widgets/template_preview.dart';
 import './package_purchase_history_screen.dart';
 import './packages_screen.dart';
 import './resume_templates_screen.dart';
 import '../common/pdf_view_screen.dart';
 import 'job_seeker_profile_edit_sheet.dart';
+import 'my_resumes_screen.dart';
+import 'resume_builder_screen.dart';
 
 int _profileCompletenessPercent(Map<String, dynamic> p) {
   int s = 0;
@@ -24,6 +35,11 @@ int _profileCompletenessPercent(Map<String, dynamic> p) {
   if (p['expected_salary_min'] != null || p['expected_salary_max'] != null) {
     s += 12;
   }
+  final photoUrl = p['profile_photo_url']?.toString().trim() ?? '';
+  final photoRaw = p['profile_photo']?.toString().trim() ?? '';
+  if (photoUrl.isNotEmpty || photoRaw.isNotEmpty) {
+    s += 10;
+  }
   return s.clamp(0, 100);
 }
 
@@ -32,6 +48,13 @@ String _initials(String name) {
   if (p.isEmpty) return '?';
   if (p.length == 1) return p.first.substring(0, 1).toUpperCase();
   return (p.first[0] + p.last[0]).toUpperCase();
+}
+
+String _formatResumeDraftDate(String? iso) {
+  if (iso == null || iso.isEmpty) return '—';
+  final d = DateTime.tryParse(iso)?.toLocal();
+  if (d == null) return iso;
+  return DateFormat('MMM d, y').format(d);
 }
 
 class JobSeekerProfileScreen extends StatefulWidget {
@@ -43,8 +66,14 @@ class JobSeekerProfileScreen extends StatefulWidget {
 
 class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
   Map<String, dynamic>? _profile;
+  /// Primary / “active” resume draft (used when applying), from [JobSeekerApiService.getResumeDrafts].
+  Map<String, dynamic>? _activeResumeDraft;
   bool _loading = true;
   String? _error;
+  bool _uploadingPhoto = false;
+
+  static const int _maxPhotoBytes = 2 * 1024 * 1024;
+  final ImagePicker _imagePicker = ImagePicker();
 
   @override
   void initState() {
@@ -66,15 +95,25 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
     });
     try {
       final data = await JobSeekerApiService.instance.getSeekerProfile();
+      Map<String, dynamic>? activeDraft;
+      try {
+        final draftsRaw = await JobSeekerApiService.instance.getResumeDrafts();
+        activeDraft = pickPrimaryResumeDraft(draftsRaw);
+      } catch (_) {
+        activeDraft = null;
+      }
       if (!mounted) return;
+      _mergeProfileResponseIntoSession(data);
       setState(() {
         _profile = data;
+        _activeResumeDraft = activeDraft;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
+        _activeResumeDraft = null;
         _loading = false;
       });
     }
@@ -87,9 +126,159 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
       ? _user!['name'].toString()
       : 'Job seeker';
 
-  String get _email => _user?['email']?.toString() ?? '—';
+  /// Profile API exposes real email; `users.email` may be a phone-only placeholder.
+  String get _email {
+    final pe = _profile?['email']?.toString().trim() ?? '';
+    if (pe.isNotEmpty) return pe;
+    final ue = _user?['email']?.toString() ?? '';
+    if (ue.contains('@internal.joballocate')) return '—';
+    if (ue.isEmpty) return '—';
+    return ue;
+  }
 
-  String get _phone => _user?['phone']?.toString() ?? '—';
+  String get _phone {
+    final pp = _profile?['phone']?.toString().trim() ?? '';
+    if (pp.isNotEmpty) return pp;
+    return _user?['phone']?.toString() ?? '—';
+  }
+
+  void _mergeProfileResponseIntoSession(Map<String, dynamic> data) {
+    final u = AppSession.user;
+    if (u == null) return;
+    final merged = Map<String, dynamic>.from(u);
+    final e = data['email']?.toString().trim();
+    final ph = data['phone']?.toString().trim();
+    if (e != null && e.isNotEmpty) merged['email'] = e;
+    if (ph != null && ph.isNotEmpty) merged['phone'] = ph;
+    final url = data['profile_photo_url']?.toString().trim();
+    if (url != null && url.isNotEmpty) merged['profile_photo_url'] = url;
+    AppSession.updateUser(merged);
+  }
+
+  Future<void> _pickAndUploadProfilePhoto() async {
+    if (!AppSession.isLoggedIn || _profile == null) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 512,
+        maxHeight: 512,
+      );
+      if (picked == null || !mounted) return;
+
+      final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > _maxPhotoBytes) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Photo too large (max ~2MB). Try another image.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() => _uploadingPhoto = true);
+      final data = await JobSeekerApiService.instance.updateSeekerProfile({
+        'profile_photo': base64Encode(bytes),
+      });
+      if (!mounted) return;
+      setState(() {
+        _profile = data;
+        _uploadingPhoto = false;
+      });
+      _mergeProfileResponseIntoSession(data);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile photo updated'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingPhoto = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  Future<void> _openActiveResumeDraft(Map<String, dynamic> d) async {
+    final idRaw = d['id'];
+    final id = idRaw is int
+        ? idRaw
+        : int.tryParse(idRaw?.toString() ?? '') ?? 0;
+    final templateStr = d['template_id']?.toString() ?? '';
+    final tid = int.tryParse(templateStr);
+
+    JsonResume? jsonResume;
+    try {
+      final rawContent = d['content'];
+      if (rawContent is Map) {
+        jsonResume = JsonResume.fromJson(Map<String, dynamic>.from(rawContent));
+      } else if (rawContent is String && rawContent.isNotEmpty) {
+        final decoded = jsonDecode(rawContent);
+        if (decoded is Map) {
+          jsonResume = JsonResume.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      }
+    } catch (_) {}
+
+    final matchedTemplate = resumeTemplateOrDefaultForDraft(tid);
+
+    if (!mounted) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResumeBuilderScreen(
+          template: matchedTemplate,
+          userId: AppSession.userId ?? 'demo-user',
+          token: AppSession.token ?? 'demo-token',
+          initialResume: jsonResume,
+          existingResumeId: id > 0 ? id.toString() : null,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _openMyResumesAndRefresh() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => MyResumesScreen(
+          userId: AppSession.userId ?? 'demo-user',
+          token: AppSession.token ?? 'demo-token',
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
 
   void _openEdit() {
     final p = _profile;
@@ -103,7 +292,7 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
         initial: Map<String, dynamic>.from(p),
         onSaved: () async {
           await _load();
-          if (!context.mounted) return;
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Profile saved'),
@@ -148,6 +337,14 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final p = _profile;
+
+    final rawPhoto = p?['profile_photo_url']?.toString() ??
+        p?['profile_photo']?.toString();
+    final profilePhotoUrl = MediaUrl.resolve(rawPhoto);
+
+    final horizontalMargin =
+        (MediaQuery.of(context).size.width * 0.12).clamp(16.0, 60.0);
+
     final backendComplete = p?['profile_completion_percent'];
     final complete = backendComplete is int
         ? backendComplete
@@ -228,34 +425,89 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Container(
-                          width: 90,
-                          height: 90,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                            border: Border.all(
-                              color: Colors.white.withOpacity(0.5),
-                              width: 3,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.15),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 90,
+                              height: 90,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                                border: Border.all(
+                                  color: Colors.white.withOpacity(0.5),
+                                  width: 3,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.15),
+                                    blurRadius: 20,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              _initials(_displayName),
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.primary,
+                              child: ClipOval(
+                                child: _uploadingPhoto
+                                    ? const Center(
+                                        child: Padding(
+                                          padding: EdgeInsets.all(20),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.5,
+                                            color: AppColors.primary,
+                                          ),
+                                        ),
+                                      )
+                                    : profilePhotoUrl != null
+                                        ? Image.network(
+                                            profilePhotoUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => Center(
+                                              child: Text(
+                                                _initials(_displayName),
+                                                style: const TextStyle(
+                                                  fontSize: 32,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.primary,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : Center(
+                                            child: Text(
+                                              _initials(_displayName),
+                                              style: const TextStyle(
+                                                fontSize: 32,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.primary,
+                                              ),
+                                            ),
+                                          ),
                               ),
                             ),
-                          ),
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Material(
+                                color: Colors.white,
+                                shape: const CircleBorder(),
+                                elevation: 3,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _uploadingPhoto
+                                      ? null
+                                      : _pickAndUploadProfilePhoto,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Icon(
+                                      Icons.camera_alt_rounded,
+                                      size: 20,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -266,7 +518,7 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Text(
                           location.isEmpty
                               ? 'Add location in Edit profile'
@@ -278,7 +530,7 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
                         ),
                         const SizedBox(height: 16),
                         Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 60),
+                          margin: EdgeInsets.symmetric(horizontal: horizontalMargin),
                           child: Column(
                             children: [
                               Row(
@@ -450,6 +702,12 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildSectionCard(
+                      title: 'Active resume (for applications)',
+                      icon: Icons.verified_outlined,
+                      child: _buildActiveResumeSection(textTheme),
                     ),
                     const SizedBox(height: 16),
                     _buildSectionCard(
@@ -673,6 +931,152 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
     );
   }
 
+  Widget _buildActiveResumeSection(TextTheme textTheme) {
+    final d = _activeResumeDraft;
+    if (d == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'No primary resume is set yet. Choose which saved resume employers see when you apply.',
+            style: textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: _openMyResumesAndRefresh,
+            icon: const Icon(Icons.description_outlined, size: 20),
+            label: const Text('Open My Resumes'),
+          ),
+        ],
+      );
+    }
+
+    final title = d['title']?.toString() ?? 'Untitled resume';
+    final templateIdStr = d['template_id']?.toString() ?? '—';
+    final updated =
+        d['updated_at']?.toString() ?? d['created_at']?.toString();
+
+    final tid = int.tryParse(templateIdStr);
+    final previewVariant = resumeTemplateOrDefaultForDraft(tid).designVariant;
+
+    JsonResume? jr;
+    final c = d['content'];
+    try {
+      if (c is Map) {
+        jr = JsonResume.fromJson(Map<String, dynamic>.from(c));
+      } else if (c is String && c.isNotEmpty) {
+        final decoded = jsonDecode(c);
+        if (decoded is Map) {
+          jr = JsonResume.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      }
+    } catch (_) {}
+
+    const previewH = 72.0;
+    const previewW = 52.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _openActiveResumeDraft(d),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.success.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'Active',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.success,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Updated ${_formatResumeDraftDate(updated)}',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tap to edit in builder',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: previewW,
+                      height: previewH,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.grey.shade100),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: TemplatePreview(
+                          variant: previewVariant,
+                          height: previewH,
+                          resume: jr,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: _openMyResumesAndRefresh,
+          icon: const Icon(Icons.list_alt_rounded, size: 20),
+          label: const Text('Manage in My Resumes'),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSectionCard({
     required String title,
     required IconData icon,
@@ -696,15 +1100,23 @@ class _JobSeekerProfileScreenState extends State<JobSeekerProfileScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: AppColors.primary, size: 22),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(icon, color: AppColors.primary, size: 22),
+              ),
               const SizedBox(width: 10),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
             ],

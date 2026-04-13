@@ -31,6 +31,7 @@ class Job {
   final String? status;
   /// Server-computed for saved-job list; when null, use [isJobExpired].
   final bool? isExpiredFromApi;
+  final String? companyLogoUrl;
 
   Job({
     required this.id,
@@ -52,14 +53,26 @@ class Job {
     this.maxApplications,
     this.status,
     this.isExpiredFromApi,
+    this.companyLogoUrl,
+    this.benefits,
+    this.salaryInsights,
+    this.aboutCompany,
   });
+
+  final String? benefits;
+  final String? salaryInsights;
+  final String? aboutCompany;
 
   /// Laravel public job payload (`GET /jobs`, `GET /jobs/{id}`).
   factory Job.fromApi(Map<String, dynamic> json) {
     String companyName = 'Company';
+    String? logo;
     final company = json['company'];
     if (company is Map) {
       companyName = company['name']?.toString() ?? companyName;
+      logo = company['company_logo_url']?.toString() ?? 
+             company['logo_url']?.toString() ??
+             company['logo']?.toString();
     }
 
     final skillsRaw = json['skills'];
@@ -128,6 +141,10 @@ class Job {
       maxApplications: maxApp,
       status: (st != null && st.isNotEmpty) ? st : null,
       isExpiredFromApi: expiredRaw is bool ? expiredRaw : null,
+      companyLogoUrl: (logo != null && logo.isNotEmpty) ? logo : null,
+      benefits: _extractRecursive(json, 'benefits', ['company_benefits', 'perks', 'salary_perks']),
+      salaryInsights: _extractRecursive(json, 'salary_insights', ['salary_perks', 'perks', 'compensation_info']),
+      aboutCompany: _extractRecursive(json, 'about_company', ['company_bio', 'about_us', 'description_company', 'description']),
     );
   }
 
@@ -169,7 +186,35 @@ class Job {
           : int.tryParse(json['max_applications']?.toString() ?? ''),
       status: json['status']?.toString(),
       isExpiredFromApi: json['is_expired'] is bool ? json['is_expired'] as bool : null,
+      companyLogoUrl: json['company_logo_url']?.toString(),
+      benefits: _extractRecursive(json, 'benefits', ['company_benefits', 'perks', 'salary_perks']),
+      salaryInsights: _extractRecursive(json, 'salary_insights', ['salary_perks', 'perks', 'compensation_info']),
+      aboutCompany: _extractRecursive(json, 'about_company', ['company_bio', 'about_us', 'description_company', 'description']),
     );
+  }
+
+  static String? _extractRecursive(Map<String, dynamic> json, String key, List<String> alternatives) {
+    if (json[key]?.toString().isNotEmpty == true) return json[key].toString();
+    for (final alt in alternatives) {
+      if (json[alt]?.toString().isNotEmpty == true) return json[alt].toString();
+    }
+    final companyObj = (json['company'] is Map) ? json['company'] : 
+                       (json['employer'] is Map) ? json['employer'] : 
+                       (json['organization'] is Map) ? json['organization'] : null;
+    if (companyObj != null) {
+      if (companyObj[key]?.toString().isNotEmpty == true) return companyObj[key].toString();
+      for (final alt in alternatives) {
+        if (companyObj[alt]?.toString().isNotEmpty == true) return companyObj[alt].toString();
+      }
+      final profile = companyObj['profile'];
+      if (profile is Map) {
+        if (profile[key]?.toString().isNotEmpty == true) return profile[key].toString();
+        for (final alt in alternatives) {
+          if (profile[alt]?.toString().isNotEmpty == true) return profile[alt].toString();
+        }
+      }
+    }
+    return null;
   }
 
   String get salaryRange {

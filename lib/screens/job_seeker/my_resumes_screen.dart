@@ -1,10 +1,19 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import '../../services/app_session.dart';
 import '../../services/job_seeker_api_service.dart';
+import '../../services/useresume_api_service.dart';
 import '../../utils/app_colors.dart';
+import '../../models/resume_template.dart';
+import '../../models/json_resume.dart';
+import '../../widgets/template_preview.dart';
 import 'package_purchase_history_screen.dart';
 import 'resume_templates_screen.dart';
+import 'resume_builder_screen.dart';
+import '../../config/useresume_config.dart';
 
 /// Saved resumes (from credits / purchases) + choose which one employers see when you apply.
 class MyResumesScreen extends StatefulWidget {
@@ -100,6 +109,55 @@ class _MyResumesScreenState extends State<MyResumesScreen> {
     }
   }
 
+  Future<void> _importFromPdf() async {
+    if (UseresumeConfig.apiKey.isEmpty) {
+      _showError('Useresume AI API key is not configured. Please add your key in lib/config/useresume_config.dart');
+      return;
+    }
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'docx', 'doc'],
+      );
+
+      if (result == null || result.files.isEmpty) return;
+
+      setState(() => _loading = true);
+      
+      final file = File(result.files.single.path!);
+      final parsedResume = await UseresumeApiService.instance.parseResume(file);
+
+      if (!mounted) return;
+      setState(() => _loading = false);
+
+      if (parsedResume != null) {
+        // Open the builder with the parsed content
+        final defaultTemplate = resumeTemplates.first; 
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ResumeBuilderScreen(
+              template: defaultTemplate,
+              userId: AppSession.userId ?? widget.userId,
+              token: AppSession.token ?? widget.token,
+              initialResume: parsedResume,
+            ),
+          ),
+        ).then((_) => _load());
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      _showError('Failed to parse resume: $e');
+    }
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+    );
+  }
+
   String _fmt(String? iso) {
     if (iso == null || iso.isEmpty) return '—';
     final d = DateTime.tryParse(iso)?.toLocal();
@@ -169,23 +227,41 @@ class _MyResumesScreenState extends State<MyResumesScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => ResumeTemplatesScreen(
-                                userId: widget.userId,
-                                token: tok,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: () async {
+                                await Navigator.of(context).push<void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ResumeTemplatesScreen(
+                                      userId: widget.userId,
+                                      token: tok,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) await _load();
+                              },
+                              icon: const Icon(Icons.add_rounded),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.accent,
                               ),
+                              label: const Text('Create'),
                             ),
-                          );
-                          if (mounted) await _load();
-                        },
-                        icon: const Icon(Icons.add_rounded),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                        ),
-                        label: const Text('Create resume'),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _importFromPdf,
+                              icon: const Icon(Icons.upload_file_rounded),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primary,
+                                side: const BorderSide(color: AppColors.primary),
+                              ),
+                              label: const Text('Import PDF'),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       if (_drafts.isEmpty)
@@ -226,92 +302,173 @@ class _MyResumesScreenState extends State<MyResumesScreen> {
                           final isPrimary = d['is_primary'] == true ||
                               (_primaryId != null && _primaryId == id);
 
+                          final tid = int.tryParse(template.toString());
+                          final variant = resumeTemplateOrDefaultForDraft(tid).designVariant;
+
                           return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              title,
-                                              style: textTheme.titleSmall
-                                                  ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              'Template: $template · Updated ${_fmt(updated)}',
-                                              style: textTheme.bodySmall
-                                                  ?.copyWith(
-                                                color: AppColors.textSecondary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                            margin: const EdgeInsets.only(bottom: 16),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(color: Colors.grey.shade200),
+                            ),
+                            child: InkWell(
+                              onTap: () {
+                                try {
+                                  // Parse content
+                                  final rawContent = d['content'];
+                                  JsonResume? jsonResume;
+                                  if (rawContent is Map) {
+                                    jsonResume = JsonResume.fromJson(Map<String, dynamic>.from(rawContent));
+                                  } else if (rawContent is String && rawContent.isNotEmpty) {
+                                    jsonResume = JsonResume.fromJson(jsonDecode(rawContent));
+                                  }
+
+                                  final tid = int.tryParse(template.toString());
+                                  final matchedTemplate =
+                                      resumeTemplateOrDefaultForDraft(tid);
+
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ResumeBuilderScreen(
+                                        template: matchedTemplate,
+                                        userId: AppSession.userId ?? widget.userId,
+                                        token: tok,
+                                        initialResume: jsonResume,
+                                        existingResumeId: id.toString(),
                                       ),
-                                      if (isPrimary)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
+                                    ),
+                                  ).then((_) => _load());
+                                } catch (e) {
+                                  debugPrint('Error opening resume: $e');
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // Template Preview Block
+                                    Container(
+                                      width: 80,
+                                      height: 110,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.shade50,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.grey.shade100),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: (() {
+                                          JsonResume? jr;
+                                          final c = d['content'];
+                                          try {
+                                            if (c is Map) jr = JsonResume.fromJson(Map<String, dynamic>.from(c));
+                                            else if (c is String && c.isNotEmpty) jr = JsonResume.fromJson(jsonDecode(c));
+                                          } catch (_) {}
+                                          return TemplatePreview(
+                                            variant: variant,
+                                            height: 110,
+                                            resume: jr,
+                                          );
+                                        })(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    // Details
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  title,
+                                                  style: textTheme.titleSmall?.copyWith(
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppColors.textPrimary,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              if (isPrimary)
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.success.withOpacity(0.1),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: const Icon(Icons.verified_rounded, size: 14, color: AppColors.success),
+                                                ),
+                                            ],
                                           ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.success
-                                                .withOpacity(0.15),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Updated ${_fmt(updated)}',
+                                            style: textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
                                           ),
-                                          child: Text(
-                                            'Visible to employers',
-                                            style: textTheme.labelSmall
-                                                ?.copyWith(
-                                              color: AppColors.success,
-                                              fontWeight: FontWeight.w700,
+                                          const SizedBox(height: 4),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary.withOpacity(0.05),
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              'ID: $template',
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.primary.withOpacity(0.7),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    children: [
-                                      if (!isPrimary)
-                                        TextButton(
-                                          onPressed: id > 0
-                                              ? () => _setPrimary(id)
-                                              : null,
-                                          child: const Text(
-                                            'Use for applications',
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            children: [
+                                              if (!isPrimary)
+                                                SizedBox(
+                                                  height: 32,
+                                                  child: TextButton(
+                                                    onPressed: id > 0 ? () => _setPrimary(id) : null,
+                                                    style: TextButton.styleFrom(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                      backgroundColor: AppColors.primary.withOpacity(0.08),
+                                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                                    ),
+                                                    child: const Text(
+                                                      'Use for Applications',
+                                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                                    ),
+                                                  ),
+                                                )
+                                              else
+                                                const Text(
+                                                  'Active Primary Resume',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: AppColors.success,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                            ],
                                           ),
-                                        )
-                                      else
-                                        Text(
-                                          'Shown on applications to employers',
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: AppColors.textSecondary,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           );
                         }),
                     ],
                   ),
-      ),
-    );
+        ),
+      );
   }
 }

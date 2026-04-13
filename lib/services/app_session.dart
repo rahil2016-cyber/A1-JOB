@@ -1,6 +1,8 @@
 import 'dart:convert';
-
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../utils/media_url.dart';
 
 /// Auth session + persistent storage (survives app restarts).
 class AppSession {
@@ -14,6 +16,19 @@ class AppSession {
   static String? token;
   static String? userId;
   static Map<String, dynamic>? user;
+
+  /// Global notifier for profile photo updates so UI can sync everywhere.
+  static final profilePhotoNotifier = ValueNotifier<String?>(null);
+  static final companyLogoNotifier = ValueNotifier<String?>(null);
+
+  /// Updates the cached user object and notifies photo listeners if URL changed.
+  static void updateUser(Map<String, dynamic> newUser) {
+    user = Map<String, dynamic>.from(newUser);
+    final photo = user?['profile_photo_url']?.toString().trim() ??
+        user?['profile_photo']?.toString().trim() ?? '';
+    profilePhotoNotifier.value = MediaUrl.resolve(photo);
+    persist().catchError((_) {});
+  }
 
   static bool get isLoggedIn => token != null && token!.isNotEmpty;
 
@@ -34,9 +49,11 @@ class AppSession {
         return;
       }
       token = t;
-      user = Map<String, dynamic>.from(decoded as Map);
-      final id = user!['id'];
-      userId = id == null ? null : id.toString();
+      user = Map<String, dynamic>.from(decoded);
+      final photo = user?['profile_photo_url']?.toString().trim() ??
+          user?['profile_photo']?.toString().trim() ?? '';
+      profilePhotoNotifier.value = MediaUrl.resolve(photo);
+      userId = user!['id']?.toString();
       final persistedRole = p.getString(_kPersistedRole);
       final r = user!['role']?.toString().trim();
       if ((r == null || r.isEmpty) &&
@@ -56,11 +73,7 @@ class AppSession {
     required Map<String, dynamic> userPayload,
   }) {
     token = bearerToken;
-    user = Map<String, dynamic>.from(userPayload);
-    final id = userPayload['id'];
-    userId = id == null ? null : id.toString();
-    // Persist without blocking UI
-    persist().catchError((_) {});
+    updateUser(userPayload);
   }
 
   /// Remove session from memory and device storage.

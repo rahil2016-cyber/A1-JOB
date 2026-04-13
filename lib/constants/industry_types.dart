@@ -31,8 +31,12 @@ const List<IndustryTypeOption> kIndustryTypes = [
     'Marketing & digital growth',
   ),
   IndustryTypeOption(
-    'finance_accounting',
-    'Finance & accounting',
+    'banking_finance',
+    'Banking & Finance',
+  ),
+  IndustryTypeOption(
+    'accountants',
+    'Accountants',
   ),
   IndustryTypeOption(
     'human_resources',
@@ -61,6 +65,10 @@ const List<IndustryTypeOption> kIndustryTypes = [
   IndustryTypeOption(
     'manufacturing_engineering',
     'Manufacturing & engineering',
+  ),
+  IndustryTypeOption(
+    'bpo_telecaller',
+    'BPO Telecaller',
   ),
   IndustryTypeOption(
     'other_general',

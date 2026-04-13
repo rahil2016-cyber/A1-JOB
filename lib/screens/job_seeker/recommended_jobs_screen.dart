@@ -173,6 +173,23 @@ class _RecommendedJobsScreenState extends State<RecommendedJobsScreen> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text(
+          'Recommended Jobs',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 0,
+        centerTitle: true,
+      ),
+      body: _buildBody(textTheme),
+    );
+  }
+
+  Widget _buildBody(TextTheme textTheme) {
     if (_isLoading) {
       return Center(
         child: Column(
@@ -257,7 +274,7 @@ class _RecommendedJobsScreenState extends State<RecommendedJobsScreen> {
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       itemCount: _recommendedJobs.length,
       itemBuilder: (context, index) {
         final job = _recommendedJobs[index];

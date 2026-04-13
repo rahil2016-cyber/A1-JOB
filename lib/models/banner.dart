@@ -37,7 +37,10 @@ class PromoBanner {
       textColor: json['text_color']?.toString(),
       buttonText: json['button_text']?.toString(),
       buttonLink: json['button_link']?.toString() ?? targetUrl,
-      isActive: json['is_active'] == true || json['status']?.toString() == 'active',
+      isActive: json['is_active'] == true ||
+          json['is_active']?.toString() == '1' ||
+          json['status']?.toString().toLowerCase() == 'active' ||
+          json['status']?.toString().toLowerCase() == 'published',
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),

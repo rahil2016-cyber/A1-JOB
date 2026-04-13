@@ -36,6 +36,7 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: _pages[_currentIndex],
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
@@ -77,6 +78,47 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
       floatingActionButton: _currentIndex == 0
           ? FloatingActionButton.extended(
               onPressed: () async {
+                final dashboard = _dashboardKey.currentState;
+                // Block posting for unverified companies.
+                if (dashboard == null || !dashboard.isVerified) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Your company is not verified yet. You can post jobs only after admin approval.',
+                      ),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                  return;
+                }
+
+                // First job is free; subsequent jobs require payment (₹399).
+                final hasJobs = dashboard.hasAnyJob;
+                if (hasJobs) {
+                  if (!mounted) return;
+                  final proceed = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Post new job for ₹399?'),
+                      content: const Text(
+                        'Your first job posting was free. Additional job postings cost ₹399 each.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Continue'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (proceed != true) return;
+                }
+
                 final posted = await Navigator.of(context).push<bool>(
                   MaterialPageRoute(builder: (_) => const PostJobScreen()),
                 );
@@ -84,7 +126,7 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
                   _dashboardKey.currentState?.load();
                 }
               },
-              backgroundColor: AppColors.accent,
+              backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               elevation: 4,
               icon: const Icon(Icons.add_rounded),
@@ -114,7 +156,7 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
         ),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.accent.withOpacity(0.1)
+              ? AppColors.primary.withOpacity(0.1)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
         ),
@@ -123,7 +165,7 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
           children: [
             Icon(
               icon,
-              color: isSelected ? AppColors.accent : AppColors.textHint,
+              color: isSelected ? AppColors.primary : AppColors.textHint,
               size: 24,
             ),
             if (isSelected) ...[
@@ -131,7 +173,7 @@ class _EmployerHomeScreenState extends State<EmployerHomeScreen> {
               Text(
                 label,
                 style: const TextStyle(
-                  color: AppColors.accent,
+                  color: AppColors.primary,
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),

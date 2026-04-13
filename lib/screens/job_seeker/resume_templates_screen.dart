@@ -1,19 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:joballocate/models/resume_template.dart';
-import 'package:joballocate/models/seeker_profile.dart';
-import 'package:joballocate/services/app_session.dart';
-import 'package:joballocate/services/job_seeker_api_service.dart';
-import 'package:joballocate/services/resume_service.dart';
+import '../../models/resume_template.dart';
+import '../../services/app_session.dart';
+import '../../services/job_seeker_api_service.dart';
+import '../../services/resume_service.dart';
+import '../../utils/app_colors.dart';
+import '../../utils/resume_draft_utils.dart';
+import '../../models/json_resume.dart';
+import '../../models/resume_navigation.dart';
+import '../../models/seeker_profile.dart';
+import '../../widgets/template_preview.dart';
 import 'resume_builder_screen.dart';
 
 class ResumeTemplatesScreen extends StatefulWidget {
   final String userId;
   final String token;
+
+  /// When set, choosing a template pops this screen with [ResumeTemplatePickResult] (reuse same resume data).
+  final JsonResume? resumeForReuse;
+  final String? existingResumeIdForReuse;
+
   const ResumeTemplatesScreen({
-    Key? key,
+    super.key,
     this.userId = 'demo-user',
     this.token = 'demo-token',
-  }) : super(key: key);
+    this.resumeForReuse,
+    this.existingResumeIdForReuse,
+  });
 
   @override
   State<ResumeTemplatesScreen> createState() => _ResumeTemplatesScreenState();
@@ -26,11 +38,114 @@ class _ResumeTemplatesScreenState extends State<ResumeTemplatesScreen> {
   String selectedCategory = 'all';
   SeekerProfileSummary? _profileSummary;
 
+  late final PageController _carouselController;
+
+  /// Draft + profile merged for template thumbnails (real-time style previews).
+  JsonResume _previewResume = JsonResume();
+  bool _previewResumeReady = false;
+  int _carouselPage = 0;
+
+  JsonResume? get _livePreviewResume {
+    if (widget.resumeForReuse != null) return widget.resumeForReuse;
+    if (!_previewResumeReady) return null;
+    final r = _previewResume;
+    final has = r.basics.name.trim().isNotEmpty ||
+        r.basics.label.trim().isNotEmpty ||
+        r.basics.email.trim().isNotEmpty ||
+        r.basics.phone.trim().isNotEmpty ||
+        r.basics.summary.trim().isNotEmpty ||
+        r.basics.image.trim().isNotEmpty ||
+        r.skills.isNotEmpty ||
+        r.work.isNotEmpty ||
+        r.education.isNotEmpty ||
+        r.publications.isNotEmpty ||
+        r.volunteer.isNotEmpty;
+    return has ? r : null;
+  }
+
   @override
   void initState() {
     super.initState();
+    _carouselController = PageController(viewportFraction: 0.86);
+    if (widget.resumeForReuse != null) {
+      _previewResume = widget.resumeForReuse!;
+      _previewResumeReady = true;
+    }
     _loadTemplates();
     _loadProfile();
+    if (widget.resumeForReuse == null) {
+      _loadPreviewResume();
+    }
+  }
+
+  @override
+  void dispose() {
+    _carouselController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPreviewResume() async {
+    var r = JsonResume();
+    try {
+      final raw = await JobSeekerApiService.instance.getResumeDrafts();
+      final draft = pickBestResumeDraftForPrefill(raw);
+      final map = draft != null ? resumeDraftContentMap(draft) : null;
+      if (map != null && map.isNotEmpty) {
+        r = JsonResume.fromJson(map);
+      }
+    } catch (_) {}
+
+    final user = AppSession.user;
+    if (r.basics.name.trim().isEmpty) {
+      r.basics.name = user?['name']?.toString() ?? '';
+    }
+    if (r.basics.email.trim().isEmpty) {
+      r.basics.email = user?['email']?.toString() ?? '';
+    }
+    if (r.basics.phone.trim().isEmpty) {
+      r.basics.phone = user?['phone']?.toString() ?? '';
+    }
+
+    try {
+      final prof = await JobSeekerApiService.instance.getSeekerProfile();
+      if (r.basics.summary.trim().isEmpty) {
+        final bio = prof['bio']?.toString() ?? '';
+        if (bio.isNotEmpty) {
+          r.basics.summary = bio;
+        }
+      }
+      if (r.skills.isEmpty && prof['skills'] is List) {
+        final skills =
+            (prof['skills'] as List).map((s) => Skill(name: s.toString())).toList();
+        r.skills.addAll(skills);
+      }
+      if (r.education.isEmpty && prof['education'] is List) {
+        final edus = (prof['education'] as List).map((e) {
+          if (e is! Map) return Education();
+          return Education(
+            institution: e['institution']?.toString() ?? '',
+            area: e['title']?.toString() ?? '',
+            endDate: e['year_completed']?.toString() ?? '',
+            score: e['marks_or_grade']?.toString() ?? '',
+          );
+        }).toList();
+        r.education.addAll(edus);
+      }
+      if (r.basics.image.trim().isEmpty) {
+        final ph = prof['profile_photo_url']?.toString().trim() ??
+            prof['profile_photo']?.toString().trim() ??
+            '';
+        if (ph.isNotEmpty) {
+          r.basics.image = ph;
+        }
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _previewResume = r;
+      _previewResumeReady = true;
+    });
   }
 
   Future<void> _loadProfile() async {
@@ -47,16 +162,17 @@ class _ResumeTemplatesScreenState extends State<ResumeTemplatesScreen> {
     setState(() => isLoading = true);
     try {
       final loadedTemplates = await _resumeService.getTemplates();
+      if (!mounted) return;
       setState(() {
         templates = loadedTemplates;
+        isLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
+      setState(() => isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error loading templates: $e')),
       );
-    } finally {
-      setState(() => isLoading = false);
     }
   }
 
@@ -67,440 +183,552 @@ class _ResumeTemplatesScreenState extends State<ResumeTemplatesScreen> {
     return templates.where((t) => t.category == selectedCategory).toList();
   }
 
-  /// Mini layout preview matching PDF [ResumeTemplate.designVariant] (4 styles).
-  /// Uses [FittedBox] so content never overflows fixed preview height.
-  Widget _buildDesignPreview(ResumeTemplate t, {double height = 110}) {
-    final v = t.designVariant % 4;
-    const name = 'Your name';
-    const phone = '+91 · · · · · · · · · ·';
-    const dob = 'DOB · · · · · · ·';
+  int get _featuredTemplateCount =>
+      templates.isEmpty ? 0 : (templates.length >= 10 ? 10 : templates.length);
 
-    Widget inner;
-    switch (v) {
-      case 0:
-        inner = Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            border: Border.all(color: Colors.blue.shade800, width: 1),
-            borderRadius: BorderRadius.circular(6),
-          ),
+  Widget _buildRealtimeTemplateCarousel(TextTheme textTheme) {
+    final n = _featuredTemplateCount;
+    if (n == 0) return const SizedBox.shrink();
+
+    final mq = MediaQuery.sizeOf(context);
+    final cardTotalH = (mq.height * 0.44).clamp(340.0, 520.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                name,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                  color: Colors.blue.shade900,
+                widget.resumeForReuse != null
+                    ? 'Your content in every layout'
+                    : 'Your resume is ready — swipe to compare designs',
+                style: textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary,
+                  height: 1.25,
                 ),
               ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      phone,
-                      style: TextStyle(fontSize: 8, color: Colors.grey.shade700),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(
-                    dob,
-                    style: TextStyle(fontSize: 8, color: Colors.grey.shade700),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-        break;
-      case 1:
-        inner = Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(width: 3, height: 36, color: Colors.teal.shade700),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                      color: Colors.teal.shade900,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$phone · $dob',
-                    style: TextStyle(fontSize: 7, color: Colors.grey.shade700),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-        break;
-      case 2:
-        inner = Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 2),
-            Divider(color: Colors.grey.shade400, height: 6),
-            Text(phone, style: TextStyle(fontSize: 7, color: Colors.grey.shade700)),
-            Text(dob, style: TextStyle(fontSize: 7, color: Colors.grey.shade700)),
-          ],
-        );
-        break;
-      default:
-        inner = Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade600),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PHONE',
-                      style: TextStyle(
-                        fontSize: 6,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                    Text(phone, style: const TextStyle(fontSize: 8)),
-                  ],
-                ),
-              ),
-              Container(width: 1, height: 32, color: Colors.grey.shade400),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PROFILE',
-                      style: TextStyle(
-                        fontSize: 6,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                    Text(name, style: const TextStyle(fontSize: 8)),
-                    Text(dob, style: TextStyle(fontSize: 7, color: Colors.grey.shade700)),
-                  ],
+              const SizedBox(height: 8),
+              Text(
+                _livePreviewResume != null
+                    ? 'Each card shows your name, skills, and history in that template (updates from your latest draft & profile).'
+                    : (!_previewResumeReady
+                        ? 'Loading your details for previews…'
+                        : 'Add your profile or save a resume draft to see your own details in every template below.'),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                  height: 1.45,
                 ),
               ),
             ],
           ),
-        );
-    }
-
-    return SizedBox(
-      height: height,
-      width: double.infinity,
-      child: ClipRRect(
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(12),
-          topRight: Radius.circular(12),
         ),
-        child: ColoredBox(
-          color: Colors.grey.shade100,
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-                    child: inner,
-                  ),
+        SizedBox(
+          height: cardTotalH,
+          child: PageView.builder(
+            controller: _carouselController,
+            itemCount: n,
+            padEnds: true,
+            onPageChanged: (i) => setState(() => _carouselPage = i),
+            itemBuilder: (context, index) {
+              final template = templates[index];
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: _buildTemplateCard(
+                  template,
+                  textTheme,
+                  isFeatured: true,
+                  cardTotalHeight: cardTotalH,
+                  liveResume: _livePreviewResume,
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(n, (i) {
+            final active = i == _carouselPage;
+            return GestureDetector(
+              onTap: () {
+                _carouselController.animateToPage(
+                  i,
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
                 );
               },
-            ),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: active ? 20 : 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: active ? AppColors.primary : Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            );
+          }),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => _openBuilder(templates[_carouselPage.clamp(0, n - 1)]),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.primary, width: 1.2),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text('Edit resume', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _selectTemplate(templates[_carouselPage.clamp(0, n - 1)]),
+                  icon: const Icon(Icons.check_rounded, size: 20),
+                  label: const Text('Use this template', style: TextStyle(fontWeight: FontWeight.w800)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-      ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC), // Slight slate tint for premium feel
       appBar: AppBar(
-        title: const Text('Resume Templates'),
+        title: Text(
+          'Resume Templates',
+          style: textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w900,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        backgroundColor: Colors.white,
         elevation: 0,
-        backgroundColor: Colors.blue.shade700,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
-      body: Column(
-        children: [
-          // Curated layouts (2 provider-style options; same PDF header variants 0 & 1)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Choose a layout',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                    color: Colors.blue.shade900,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Two styles for now — more can be added later (or via API).',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 138,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: resumeFeaturedTemplates.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
-                    itemBuilder: (context, i) {
-                      final t = resumeFeaturedTemplates[i];
-                      return SizedBox(
-                        width: 168,
-                        child: Card(
-                          elevation: 1,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: InkWell(
-                            onTap: () => _selectTemplate(t),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildDesignPreview(t, height: 96),
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                      8, 6, 8, 8),
-                                  child: Text(
-                                    t.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 12,
-                                    ),
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (widget.resumeForReuse != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                      child: Material(
+                        color: AppColors.primary.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.swap_horiz_rounded,
+                                color: AppColors.primary,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Change layout only — your experience, education, skills, and photo stay with this resume. Save from the builder when done.',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: AppColors.textPrimary,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Search & Header
+                  Container(
+                    width: double.infinity,
+                    color: Colors.white,
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Search Bar
+                        Container(
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: TextField(
+                            decoration: InputDecoration(
+                              hintText: 'Search templates (ex: Modern, Classic...)',
+                              hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 14),
+                              prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 14),
                             ),
                           ),
                         ),
-                      );
-                    },
+                        const SizedBox(height: 24),
+                        Text(
+                          'Choose Your Perfect Design',
+                          style: textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Select from our high-converting templates crafted by career experts.',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-              ],
+
+                  _buildRealtimeTemplateCarousel(textTheme),
+
+                  const SizedBox(height: 24),
+
+                  // Categories
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    child: Text(
+                      'Browse by Category',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 48,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        _buildCategoryChip('all', '✨ All Designs'),
+                        _buildCategoryChip('professional', '👔 Professional'),
+                        _buildCategoryChip('modern', '⚡ Modern'),
+                        _buildCategoryChip('ats', '🎯 ATS Friendly'),
+                        _buildCategoryChip('creative', '🎨 Creative'),
+                        _buildCategoryChip('premium', '⭐ Premium'),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // All Grid — aspect ratio from width so preview + footer fit
+                  _buildSectionHeader('All Templates', textTheme),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const crossAxisCount = 2;
+                        const crossSpacing = 16.0;
+                        final tileW = (constraints.maxWidth - crossSpacing) /
+                            crossAxisCount;
+                        const footerBlock = 84.0;
+                        final tileH = footerBlock + tileW * 1.22;
+                        final ar = (tileW / tileH).clamp(0.40, 0.72);
+                        return GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: crossAxisCount,
+                            childAspectRatio: ar,
+                            crossAxisSpacing: crossSpacing,
+                            mainAxisSpacing: 20,
+                          ),
+                          itemCount: _getFilteredTemplates().length,
+                          itemBuilder: (context, index) {
+                            final template = _getFilteredTemplates()[index];
+                            return _buildTemplateCard(
+                              template,
+                              textTheme,
+                              liveResume: _livePreviewResume,
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, TextTheme textTheme, {VoidCallback? onSeeAll}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            title,
+            style: textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary,
+              letterSpacing: -0.2,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
+          if (onSeeAll != null)
+            GestureDetector(
+              onTap: onSeeAll,
               child: Text(
-                'More templates',
+                'View all',
                 style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: Colors.grey.shade800,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary,
                 ),
               ),
             ),
-          ),
-          // Category filter
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                FilterChip(
-                  label: const Text('All'),
-                  selected: selectedCategory == 'all',
-                  onSelected: (selected) {
-                    setState(() => selectedCategory = 'all');
-                  },
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text('Professional'),
-                  selected: selectedCategory == 'professional',
-                  onSelected: (selected) {
-                    setState(() => selectedCategory = 'professional');
-                  },
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text('Modern'),
-                  selected: selectedCategory == 'modern',
-                  onSelected: (selected) {
-                    setState(() => selectedCategory = 'modern');
-                  },
-                ),
-                const SizedBox(width: 8),
-                FilterChip(
-                  label: const Text('Creative'),
-                  selected: selectedCategory == 'creative',
-                  onSelected: (selected) {
-                    setState(() => selectedCategory = 'creative');
-                  },
-                ),
-              ],
-            ),
-          ),
-          // Templates grid
-          Expanded(
-            child: isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : templates.isEmpty
-                    ? const Center(child: Text('No templates found.'))
-                    : GridView.builder(
-                        padding: const EdgeInsets.all(12),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          childAspectRatio: 0.7,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                        ),
-                        itemCount: _getFilteredTemplates().length,
-                        itemBuilder: (context, index) {
-                          final template = _getFilteredTemplates()[index];
-                          return _buildTemplateCard(template);
-                        },
-                      ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildTemplateCard(ResumeTemplate template) {
+  Widget _buildCategoryChip(String id, String label) {
+    final isSelected = selectedCategory == id;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: FilterChip(
+        label: Text(label),
+        selected: isSelected,
+        onSelected: (selected) {
+          setState(() => selectedCategory = id);
+        },
+        backgroundColor: Colors.grey.shade100,
+        selectedColor: AppColors.primary.withOpacity(0.1),
+        checkmarkColor: AppColors.primary,
+        labelStyle: TextStyle(
+          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: isSelected ? AppColors.primary : Colors.transparent,
+            width: 1,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTemplateCard(
+    ResumeTemplate template,
+    TextTheme textTheme, {
+    bool isFeatured = false,
+    double? cardTotalHeight,
+    JsonResume? liveResume,
+  }) {
+    final double pad = isFeatured ? 12 : 8;
+    final double bottomPadH = isFeatured ? 14.0 : 12.0;
+    final double bottomPadV = isFeatured ? 12.0 : 10.0;
+    final double footerBlock =
+        bottomPadV * 2 + bottomPadH + (isFeatured ? 52 : 48);
+    final double previewAreaH = cardTotalHeight != null
+        ? (cardTotalHeight - footerBlock).clamp(120.0, 900.0)
+        : 260;
+    final double previewDesignHeight = previewAreaH;
+
+    // Enable screenshot fallback even if a resume is provided, to show professional previews in the gallery.
+    const useMock = true;
+
+    Widget previewPane({required BoxConstraints constraints}) {
+      final w = constraints.maxWidth;
+      return FittedBox(
+        fit: BoxFit.contain,
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: w,
+          height: previewDesignHeight,
+          child: TemplatePreview(
+            variant: template.designVariant,
+            height: previewDesignHeight,
+            resume: liveResume,
+            useMockData: useMock,
+            filledScreenshotAsset: filledPreviewScreenshotPath(template.id),
+          ),
+        ),
+      );
+    }
+
+    Widget previewStack() {
+      return ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        child: ColoredBox(
+          color: Colors.grey.shade50,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.all(pad),
+                  child: LayoutBuilder(
+                    builder: (context, c) => previewPane(constraints: c),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.9),
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'FREE',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return GestureDetector(
       onTap: () => _selectTemplate(template),
-      child: Card(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white, width: 0),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(isFeatured ? 0.08 : 0.05),
+              blurRadius: isFeatured ? 20 : 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Thumbnail / preview — height must match flex space (fixed SizedBox inside Expanded breaks layout).
-            Expanded(
-              flex: 3,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final h = constraints.maxHeight;
-                  return _buildDesignPreview(
-                    template,
-                    height: h.isFinite && h > 0 ? h : 110,
-                  );
-                },
+            if (cardTotalHeight != null)
+              SizedBox(height: previewAreaH, child: previewStack())
+            else
+              Expanded(child: previewStack()),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                bottomPadH,
+                bottomPadV,
+                bottomPadH,
+                bottomPadV + 2,
               ),
-            ),
-            // Template info
-            Expanded(
-              flex: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          template.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          template.description,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.grey.shade600,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    template.name,
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                      fontSize: isFeatured ? 14 : 13,
                     ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(height: isFeatured ? 6 : 4),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.blue.shade100,
-                            borderRadius: BorderRadius.circular(4),
+                            color: AppColors.primary.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            template.category,
+                            template.category.toUpperCase(),
                             style: TextStyle(
-                              fontSize: 9,
-                              color: Colors.blue.shade700,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 8,
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.4,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const Icon(
-                          Icons.arrow_forward_ios,
-                          size: 12,
-                          color: Colors.blue,
+                      ),
+                      const Spacer(),
+                      const Icon(Icons.star_rounded, color: Colors.amber, size: 13),
+                      const SizedBox(width: 2),
+                      const Text(
+                        '4.8',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.textPrimary,
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -510,109 +738,221 @@ class _ResumeTemplatesScreenState extends State<ResumeTemplatesScreen> {
   }
 
   void _selectTemplate(ResumeTemplate template) {
-    showDialog<void>(
+    showModalBottomSheet(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(template.name),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Header style preview (name, phone & DOB on PDF export)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade700,
-                ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _TemplateDetailSheet(
+        template: template,
+        profileSummary: _profileSummary,
+        liveResume: _livePreviewResume,
+        onContinue: () {
+          Navigator.pop(sheetCtx);
+          final reuse = widget.resumeForReuse;
+          if (reuse != null) {
+            Navigator.pop(
+              context,
+              ResumeTemplatePickResult(
+                template: template,
+                resume: reuse,
+                existingResumeId: widget.existingResumeIdForReuse,
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 120,
-                child: _buildDesignPreview(template, height: 120),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                template.description,
-                style: const TextStyle(fontSize: 14),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Sections included:',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 4,
-                children: template.sections
-                    .map(
-                      (section) => Chip(
-                        label: Text(section.replaceAll('_', ' ')),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 16),
-              if (_profileSummary != null &&
-                  !_profileSummary!.canBuildResume)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'No resume credits on your plan yet — you can still open the builder and export PDF.',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.orange.shade800,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _continueAfterTemplateChoice(template);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue.shade700,
-            ),
-            child: const Text('Continue'),
-          ),
-        ],
+            );
+            return;
+          }
+          _openBuilder(template);
+        },
       ),
     );
   }
 
-  Future<void> _continueAfterTemplateChoice(ResumeTemplate template) async {
+  void _openBuilder(ResumeTemplate template) async {
     final uid = AppSession.userId ?? widget.userId;
     final tok = AppSession.token ?? widget.token;
-    if (tok.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in to use resumes.')),
-      );
-      return;
-    }
-    _openBuilder(template, uid, tok);
-  }
 
-  void _openBuilder(ResumeTemplate template, String uid, String tok) {
+    setState(() => isLoading = true);
+    JsonResume? seed;
+    try {
+      final raw = await JobSeekerApiService.instance.getResumeDrafts();
+      final draft = pickBestResumeDraftForPrefill(raw);
+      final map = draft != null ? resumeDraftContentMap(draft) : null;
+      if (map != null && map.isNotEmpty) {
+        seed = JsonResume.fromJson(map);
+      }
+    } catch (_) {
+      seed = null;
+    }
     if (!mounted) return;
-    Navigator.push<void>(
+    setState(() => isLoading = false);
+
+    Navigator.push(
       context,
-      MaterialPageRoute<void>(
+      MaterialPageRoute(
         builder: (_) => ResumeBuilderScreen(
           template: template,
           userId: uid,
           token: tok,
+          initialResume: seed,
         ),
+      ),
+    );
+  }
+}
+
+class _TemplateDetailSheet extends StatelessWidget {
+  final ResumeTemplate template;
+  final SeekerProfileSummary? profileSummary;
+  final JsonResume? liveResume;
+  final VoidCallback onContinue;
+
+  const _TemplateDetailSheet({
+    required this.template,
+    required this.profileSummary,
+    required this.liveResume,
+    required this.onContinue,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.7,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 12),
+          Container(
+            width: 40,
+            height: 5,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.description_rounded, color: AppColors.primary),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              template.name,
+                              style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            Text(
+                              '${template.category[0].toUpperCase()}${template.category.substring(1)} Template',
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Container(
+                    height: 240,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade50,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.grey.shade100),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: TemplatePreview(
+                        variant: template.designVariant,
+                        height: 200,
+                        resume: liveResume,
+                        useMockData: liveResume == null,
+                        filledScreenshotAsset: filledPreviewScreenshotPath(template.id),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Description',
+                    style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    template.description,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Included Sections',
+                    style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: template.sections.map((s) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        s.replaceAll('_', ' ').toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    )).toList(),
+                  ),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: ElevatedButton(
+                onPressed: onContinue,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+                child: const Text('Use This Template', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

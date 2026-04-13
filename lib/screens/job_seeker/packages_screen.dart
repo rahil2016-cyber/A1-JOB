@@ -4,7 +4,7 @@ import '../../services/job_seeker_api_service.dart';
 import '../../utils/app_colors.dart';
 import 'package_purchase_history_screen.dart';
 
-/// Unified job-seeker plans: job applications, resume credits, combos (catalog from API / DB).
+/// Job-seeker plans for **job applications** only (catalog from API). Resume builder + AI are free.
 class JobSeekerPackagesScreen extends StatefulWidget {
   const JobSeekerPackagesScreen({super.key});
 
@@ -177,7 +177,7 @@ class _JobSeekerPackagesScreenState extends State<JobSeekerPackagesScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                     children: [
                       Text(
-                        'Job applications',
+                        'Job credits',
                         style: textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
@@ -185,7 +185,8 @@ class _JobSeekerPackagesScreenState extends State<JobSeekerPackagesScreen> {
                       const SizedBox(height: 8),
                       Text(
                         'Pick a plan for applying to jobs. '
-                        'Catalog comes from the server — admins can change packages later.',
+                        'Build and edit resumes with AI for free — you pay ₹20 only when you download the PDF. '
+                        'Catalog comes from the server.',
                         style: textTheme.bodyMedium?.copyWith(
                           color: AppColors.textSecondary,
                         ),
@@ -196,13 +197,12 @@ class _JobSeekerPackagesScreenState extends State<JobSeekerPackagesScreen> {
                           width: double.infinity,
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: _profile!.canApply || _profile!.canBuildResume
+                            color: _profile!.canApply
                                 ? AppColors.accentLight
                                 : Colors.orange.shade50,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: _profile!.canApply ||
-                                      _profile!.canBuildResume
+                              color: _profile!.canApply
                                   ? AppColors.accent.withOpacity(0.35)
                                   : Colors.orange.shade200,
                             ),
@@ -210,11 +210,10 @@ class _JobSeekerPackagesScreenState extends State<JobSeekerPackagesScreen> {
                           child: Row(
                             children: [
                               Icon(
-                                _profile!.canApply || _profile!.canBuildResume
+                                _profile!.canApply
                                     ? Icons.verified_rounded
                                     : Icons.info_outline_rounded,
-                                color: _profile!.canApply ||
-                                        _profile!.canBuildResume
+                                color: _profile!.canApply
                                     ? AppColors.accent
                                     : Colors.orange.shade800,
                               ),
@@ -350,7 +349,7 @@ class _PackageCard extends StatelessWidget {
       case 'combo':
         return 'Combo';
       default:
-        return 'Job applications';
+        return 'Job credits';
     }
   }
 
@@ -473,7 +472,7 @@ class _PackageCard extends StatelessWidget {
                 children: [
                   if (applications > 0)
                     Text(
-                      'Job applications: $applications',
+                      'Job credits: $applications',
                       style: textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary,

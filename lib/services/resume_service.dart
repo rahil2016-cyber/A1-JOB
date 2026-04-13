@@ -8,13 +8,31 @@ class ResumeService {
   /// Get all available resume templates (API if present, else bundled defaults).
   Future<List<ResumeTemplate>> getTemplates() async {
     try {
-      final templates = await _apiService.getResumeTemplates();
-      if (templates.isEmpty) {
-        return List<ResumeTemplate>.from(resumeTemplates);
-      }
-      return templates.map((t) => ResumeTemplate.fromJson(t)).toList();
+      final raw = await _apiService.getResumeTemplates();
+      final apiTemplates = raw.map((t) => ResumeTemplate.fromJson(t)).toList();
+      
+      // Merge local resumeTemplates with API ones; only show actively shipped layouts.
+      final localTemplates = List<ResumeTemplate>.from(resumeTemplates);
+      final apiIds = apiTemplates.map((t) => t.id).toSet();
+
+      final combined = [
+        ...apiTemplates,
+        ...localTemplates.where((t) => !apiIds.contains(t.id)),
+      ];
+
+      final filtered = combined
+          .where((t) => kActiveResumeTemplateIds.contains(t.id))
+          .toList();
+
+      // Sort by ID DESC so newest templates appear first.
+      filtered.sort((a, b) => b.id.compareTo(a.id));
+      return filtered;
     } catch (e) {
-      return List<ResumeTemplate>.from(resumeTemplates);
+      final local = List<ResumeTemplate>.from(resumeTemplates)
+          .where((t) => kActiveResumeTemplateIds.contains(t.id))
+          .toList();
+      local.sort((a, b) => b.id.compareTo(a.id));
+      return local;
     }
   }
 

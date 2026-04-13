@@ -76,6 +76,9 @@ dependencies:
 
   # Cached network images
   cached_network_image: ^3.3.1
+  google_fonts: ^8.0.2
+  change_case: ^2.2.0
+  flutter_colorpicker: ^1.1.0
 
 dev_dependencies:
   flutter_test:
@@ -103,6 +106,7 @@ flutter:
 
   assets:
     - assets/images/logo.png
+    - assets/templates/filled/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

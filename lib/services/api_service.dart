@@ -647,7 +647,7 @@ class ApiService {
       body: jsonEncode({
         'user_id': userId,
         'plan_id': planId,
-        if (orderId != null) 'order_id': orderId,
+        'order_id': ?orderId,
       }),
     );
     if (response.statusCode == 200 || response.statusCode == 201) {

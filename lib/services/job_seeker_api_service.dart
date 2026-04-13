@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/job.dart';
+import '../models/top_company.dart';
 import '../utils/api_json_decode.dart';
 import 'app_session.dart';
 
@@ -34,11 +35,15 @@ class JobSeekerApiService {
     throw Exception(json['message']?.toString() ?? 'Request failed ($status)');
   }
 
-  /// `GET /jobs` — no auth. Uses `search`, `location`, `industry_type`, pagination.
+  /// `GET /jobs` — no auth. Uses `search`, `location`, `industry_type`, `company_id`,
+  /// `published_after` (ISO date), `from_top_companies` (spotlight employers only when any exist), pagination.
   Future<List<Job>> listJobs({
     String? search,
     String? location,
     String? industryType,
+    int? companyId,
+    String? publishedAfter,
+    bool fromTopCompanies = false,
     int page = 1,
     int perPage = 50,
   }) async {
@@ -51,6 +56,10 @@ class JobSeekerApiService {
           'location': location.trim(),
         if (industryType != null && industryType.trim().isNotEmpty)
           'industry_type': industryType.trim(),
+        if (companyId != null) 'company_id': '$companyId',
+        if (publishedAfter != null && publishedAfter.isNotEmpty)
+          'published_after': publishedAfter,
+        if (fromTopCompanies) 'from_top_companies': '1',
       },
     );
     final r = await http.get(uri, headers: _publicHeaders);
@@ -208,7 +217,7 @@ class JobSeekerApiService {
     final meta = json['meta'];
     return {
       'items': list,
-      'meta': meta is Map ? Map<String, dynamic>.from(meta as Map) : null,
+      'meta': meta is Map ? Map<String, dynamic>.from(meta) : null,
     };
   }
 
@@ -252,17 +261,34 @@ class JobSeekerApiService {
     throw Exception('Invalid response');
   }
 
-  /// `POST /job-seeker/resume/one-off-purchase` — ₹20 demo payment, +1 resume build (when no plan credits).
-  Future<Map<String, dynamic>> purchaseOneOffResume() async {
+  /// `POST /job-seeker/resume/pdf-purchase` — ₹20 demo; logs template for admin (PDF built on device).
+  Future<Map<String, dynamic>> purchaseResumePdfExport({
+    required int resumeTemplateId,
+    required String resumeTemplateTitle,
+  }) async {
     final r = await http.post(
-      Uri.parse('$_base/job-seeker/resume/one-off-purchase'),
+      Uri.parse('$_base/job-seeker/resume/pdf-purchase'),
       headers: _authHeaders,
+      body: jsonEncode({
+        'resume_template_id': resumeTemplateId,
+        'resume_template_title': resumeTemplateTitle,
+      }),
     );
     final json = _decode(r);
     _ensureSuccess(json, r.statusCode);
     final data = json['data'];
     if (data is Map<String, dynamic>) return data;
     throw Exception('Invalid response');
+  }
+
+  /// `POST /job-seeker/resume/one-off-purchase` — one-time resume download (₹20 demo).
+  Future<void> purchaseOneOffResume() async {
+    final r = await http.post(
+      Uri.parse('$_base/job-seeker/resume/one-off-purchase'),
+      headers: _authHeaders,
+    );
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
   }
 
   /// `POST /job-seeker/packages/select` — activate without payment (placeholder).
@@ -279,7 +305,7 @@ class JobSeekerApiService {
     throw Exception('Invalid response');
   }
 
-  /// `POST /job-seeker/resume/ai-assist` — OpenRouter improves one section; uses one resume credit.
+  /// `POST /job-seeker/resume/ai-assist` — OpenRouter improves one section (no credits).
   Future<String> resumeAiAssist({
     required String sectionName,
     String? currentText,
@@ -288,8 +314,7 @@ class JobSeekerApiService {
   }) async {
     final body = <String, dynamic>{
       'section_name': sectionName,
-      if (currentText != null && currentText.trim().isNotEmpty)
-        'current_text': currentText,
+      'current_text': currentText ?? '',
       if (instruction != null && instruction.trim().isNotEmpty)
         'instruction': instruction.trim(),
       if (jobContext != null && jobContext.trim().isNotEmpty)
@@ -361,5 +386,134 @@ class JobSeekerApiService {
     return data
         .map((e) => Job.fromApi(Map<String, dynamic>.from(e as Map)))
         .toList();
+  }
+
+  /// `GET /job-seeker/related-jobs` — jobs at companies / industries you applied to.
+  Future<List<Job>> getRelatedJobs({int page = 1, int perPage = 15}) async {
+    final uri = Uri.parse(
+      '$_base/job-seeker/related-jobs',
+    ).replace(queryParameters: {'page': '$page', 'per_page': '$perPage'});
+    final r = await http.get(uri, headers: _authHeaders);
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is! List) return [];
+    return data
+        .map((e) => Job.fromApi(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  /// `GET /companies/top` — verified employers with open roles (public).
+  Future<List<TopCompany>> getTopCompanies({int limit = 12}) async {
+    final uri = Uri.parse('$_base/companies/top').replace(
+      queryParameters: {'limit': '$limit'},
+    );
+    final r = await http.get(uri, headers: _publicHeaders);
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is! List) return [];
+    return data
+        .map((e) => TopCompany.fromApi(Map<String, dynamic>.from(e as Map)))
+        .where((c) => c.id > 0)
+        .toList();
+  }
+
+  /// `POST /job-seeker/career/ai-coach` — OpenRouter career path / interview prep.
+  Future<Map<String, dynamic>> postCareerAiCoach({
+    required String kind,
+    String? focus,
+  }) async {
+    final body = <String, dynamic>{
+      'kind': kind,
+      if (focus != null && focus.trim().isNotEmpty) 'focus': focus.trim(),
+    };
+    final r = await http.post(
+      Uri.parse('$_base/job-seeker/career/ai-coach'),
+      headers: _authHeaders,
+      body: jsonEncode(body),
+    );
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    throw Exception('Invalid AI coach response');
+  }
+
+  /// `GET /job-seeker/career/contents?type=career_guidance|interview_experience|interview_qa`
+  /// Returns `{ items: [...] }` or `{ categories: [...] }` for Q&A.
+  Future<Map<String, dynamic>> getCareerContents(String type) async {
+    final uri = Uri.parse('$_base/job-seeker/career/contents').replace(
+      queryParameters: {'type': type},
+    );
+    final r = await http.get(uri, headers: _authHeaders);
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    throw Exception('Invalid career contents response');
+  }
+
+  /// `POST /job-seeker/career/contents/{id}/helpful`
+  Future<Map<String, dynamic>> setCareerContentHelpful(
+    int id, {
+    required bool helpful,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/job-seeker/career/contents/$id/helpful'),
+      headers: _authHeaders,
+      body: jsonEncode({'helpful': helpful}),
+    );
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    throw Exception('Invalid helpful response');
+  }
+
+  /// `GET /job-seeker/feedback` — paginated entries for the signed-in seeker.
+  Future<Map<String, dynamic>> listSeekerFeedback({
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final uri = Uri.parse('$_base/job-seeker/feedback').replace(
+      queryParameters: {'page': '$page', 'per_page': '$perPage'},
+    );
+    final r = await http.get(uri, headers: _authHeaders);
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    final list = <Map<String, dynamic>>[];
+    if (data is List) {
+      for (final e in data) {
+        if (e is Map) list.add(Map<String, dynamic>.from(e));
+      }
+    }
+    final meta = json['meta'];
+    return {
+      'items': list,
+      'meta': meta is Map ? Map<String, dynamic>.from(meta) : null,
+    };
+  }
+
+  /// `POST /job-seeker/feedback`
+  Future<Map<String, dynamic>> submitSeekerFeedback({
+    required int rating,
+    String? message,
+  }) async {
+    final body = <String, dynamic>{
+      'rating': rating,
+      if (message != null && message.trim().isNotEmpty) 'message': message.trim(),
+    };
+    final r = await http.post(
+      Uri.parse('$_base/job-seeker/feedback'),
+      headers: _authHeaders,
+      body: jsonEncode(body),
+    );
+    final json = _decode(r);
+    _ensureSuccess(json, r.statusCode);
+    final data = json['data'];
+    if (data is Map<String, dynamic>) return data;
+    throw Exception('Invalid feedback response');
   }
 }

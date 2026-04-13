@@ -8,6 +8,7 @@ import 'services/app_session.dart';
 import 'utils/app_colors.dart';
 import 'utils/app_theme.dart';
 import 'widgets/app_logo.dart';
+import 'widgets/brand_dream_job_tagline.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -40,49 +41,47 @@ class RoleSelectionScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 40.0),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Spacer(),
-              // Logo & Brand
               Center(
                 child: Column(
                   children: [
-                    const AppLogo(height: 80),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Find your dream job today',
-                      style: textTheme.titleMedium?.copyWith(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.2,
+                    const AppLogo(height: 72),
+                    const SizedBox(height: 12),
+                    BrandDreamJobTagline(
+                      taglineStyle: textTheme.titleSmall?.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.25,
                       ),
+                      spacing: 8,
                     ),
                   ],
                 ),
               ),
-              const Spacer(),
-              // Role Selection Header
-              const Text(
-                "Let's Get Started",
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 28),
               Text(
                 'Choose your path to begin your journey.',
                 style: textTheme.bodyMedium?.copyWith(
                   color: AppColors.textSecondary,
+                  height: 1.35,
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 6),
+              Text(
+                "Let's Get Started",
+                style: textTheme.titleLarge?.copyWith(
+                  color: AppColors.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const SizedBox(height: 22),
 
-              // Role Cards
               _buildRoleCard(
                 context: context,
                 title: 'Job Seeker',
@@ -92,7 +91,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const JobSeekerOtpLoginScreen()),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
               _buildRoleCard(
                 context: context,
                 title: 'Employer',
@@ -103,12 +102,12 @@ class RoleSelectionScreen extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const EmployerOtpLoginScreen()),
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
 
-              // Register Link
               Center(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       "Don't have an account? ",
@@ -133,7 +132,6 @@ class RoleSelectionScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 40),
             ],
           ),
         ),
@@ -167,29 +165,29 @@ class RoleSelectionScreen extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(20),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: accent ? const Color(0xFFF3E8FF) : const Color(0xFFEFF6FF),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Icon(
                     icon,
-                    size: 32,
+                    size: 28,
                     color: accent ? AppColors.accent : AppColors.primary,
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         title,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
                       ),

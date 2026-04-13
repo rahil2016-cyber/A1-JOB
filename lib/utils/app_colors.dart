@@ -2,23 +2,25 @@ import 'package:flutter/material.dart';
 
 class AppColors {
   // Primary Palette
-  static const Color primary = Color(0xFF2563EB); // Modern Blue
-  static const Color primaryDark = Color(0xFF1E40AF);
+  // Brand blue taken from the logo text ("JOB").
+  static const Color primary = Color(0xFF174A7E);
+  static const Color primaryDark = Color(0xFF12365C);
   static const Color primaryLight = Colors.white;
 
   // Secondary/Accent Palette
-  static const Color accent = Color(0xFF7C3AED); // Modern Purple
-  static const Color accentLight = Colors.white;
+  // Updated to match the brand blue from the logo.
+  static const Color accent = Color(0xFF174A7E); 
+  static const Color accentLight = Color(0xFFEDF2F7); // Very light greyish blue
 
   // Background Palette
-  static const Color background = Colors.white;
+  static const Color background = Color(0xFFF8FAFC);
   static const Color surface = Colors.white;
   static const Color error = Color(0xFFEF4444);
 
   // Text Palette
-  static const Color textPrimary = Color(0xFF0F172A);
-  static const Color textSecondary = Color(0xFF64748B);
-  static const Color textHint = Color(0xFF94A3B8);
+  static const Color textPrimary = Color(0xFF000000);
+  static const Color textSecondary = Color(0xFF000000);
+  static const Color textHint = Color(0xFF1A1A1A);
 
   // Success/Warning Palette
   static const Color success = Color(0xFF10B981);
@@ -34,6 +36,6 @@ class AppColors {
   static const LinearGradient accentGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [accent, Color(0xFF6D28D9)],
+    colors: [primary, primaryDark],
   );
 }

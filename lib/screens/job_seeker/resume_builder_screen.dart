@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:joballocate/models/json_resume.dart';
 import 'package:joballocate/models/resume_template.dart';
 import 'package:joballocate/services/app_session.dart';
 import 'package:joballocate/services/job_seeker_api_service.dart';
@@ -38,12 +39,16 @@ class ResumeBuilderScreen extends StatefulWidget {
   final ResumeTemplate template;
   final String userId;
   final String token;
+  final JsonResume? initialResume;
+  final String? existingResumeId;
 
   const ResumeBuilderScreen({
     Key? key,
     required this.template,
     required this.userId,
     required this.token,
+    this.initialResume,
+    this.existingResumeId,
   }) : super(key: key);
 
   @override

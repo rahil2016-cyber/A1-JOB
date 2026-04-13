@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:convert';
+import 'dart:io';
+import '../../services/app_session.dart';
 import '../../services/company_api_service.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/industry_type_dropdown.dart';
@@ -45,10 +49,18 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
   late final TextEditingController _descCtrl;
   late final TextEditingController _bioCtrl;
   late final TextEditingController _whatWeDoCtrl;
+  late final TextEditingController _benefitsCtrl;
+  late final TextEditingController _salaryInsightsCtrl;
 
   final List<_TeamRow> _team = [];
   bool _saving = false;
   String? _industryTypeKey;
+
+  static const int _maxLogoBytes = 2 * 1024 * 1024; // ~2MB
+  final ImagePicker _imagePicker = ImagePicker();
+  String? _companyLogoUrl;
+  XFile? _pickedCompanyLogo;
+  String? _companyLogoBase64;
 
   @override
   void initState() {
@@ -66,8 +78,15 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
       text: ey == null ? '' : ey.toString(),
     );
     _descCtrl = TextEditingController(text: c['description']?.toString() ?? '');
-    _bioCtrl = TextEditingController(text: c['company_bio']?.toString() ?? '');
+    _bioCtrl = TextEditingController(text: c['about_company']?.toString() ?? c['company_bio']?.toString() ?? '');
     _whatWeDoCtrl = TextEditingController(text: c['what_we_do']?.toString() ?? '');
+    _benefitsCtrl = TextEditingController(text: c['benefits']?.toString() ?? '');
+    _salaryInsightsCtrl = TextEditingController(text: c['salary_insights']?.toString() ?? '');
+
+    final rawLogo = c['company_logo_url']?.toString() ??
+        c['company_logo']?.toString();
+    final trimmed = rawLogo?.trim() ?? '';
+    _companyLogoUrl = trimmed.isNotEmpty ? trimmed : null;
 
     final rawTeam = c['team_members'];
     if (rawTeam is List && rawTeam.isNotEmpty) {
@@ -98,10 +117,137 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
     _descCtrl.dispose();
     _bioCtrl.dispose();
     _whatWeDoCtrl.dispose();
+    _benefitsCtrl.dispose();
+    _salaryInsightsCtrl.dispose();
     for (final t in _team) {
       t.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _pickCompanyLogo() async {
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 512,
+        maxHeight: 512,
+      );
+      if (picked == null) return;
+
+      final file = File(picked.path);
+      final bytes = await file.readAsBytes();
+      if (bytes.lengthInBytes > _maxLogoBytes) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Logo too large (max ~2MB). Please select a smaller one.',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _pickedCompanyLogo = picked;
+        _companyLogoBase64 = base64Encode(bytes);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  Widget _buildCompanyLogoCard() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final logoSize =
+            (constraints.maxWidth * 0.26).clamp(76.0, 128.0).toDouble();
+
+        ImageProvider? provider;
+        if (_pickedCompanyLogo != null) {
+          provider = FileImage(File(_pickedCompanyLogo!.path));
+        } else if (_companyLogoUrl != null &&
+            _companyLogoUrl!.isNotEmpty &&
+            (_companyLogoUrl!.startsWith('http://') ||
+                _companyLogoUrl!.startsWith('https://'))) {
+          provider = NetworkImage(_companyLogoUrl!);
+        }
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.primaryLight.withOpacity(0.25),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: logoSize,
+                height: logoSize,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.primary.withOpacity(0.18)),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: provider != null
+                      ? Image(image: provider, fit: BoxFit.cover)
+                      : Center(
+                          child: Icon(
+                            Icons.business_rounded,
+                            size: logoSize * 0.45,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Company logo',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Add your logo for a more professional company profile.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _pickCompanyLogo,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(
+                        _pickedCompanyLogo != null
+                            ? 'Replace'
+                            : (provider != null ? 'Replace' : 'Upload'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _save() async {
@@ -128,7 +274,7 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
         });
       }
 
-      await _api.updateProfile({
+      final updated = await _api.updateProfile({
         'name': _nameCtrl.text.trim(),
         'industry': _industryCtrl.text.trim().isEmpty ? null : _industryCtrl.text.trim(),
         'industry_type': _industryTypeKey,
@@ -137,10 +283,19 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
         'location': _locationCtrl.text.trim().isEmpty ? null : _locationCtrl.text.trim(),
         'established_year': establishedYear,
         'description': _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
-        'company_bio': _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
+        'about_company': _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
+        'benefits': _benefitsCtrl.text.trim().isEmpty ? null : _benefitsCtrl.text.trim(),
+        'salary_insights': _salaryInsightsCtrl.text.trim().isEmpty ? null : _salaryInsightsCtrl.text.trim(),
         'what_we_do': _whatWeDoCtrl.text.trim().isEmpty ? null : _whatWeDoCtrl.text.trim(),
+        if (_companyLogoBase64 != null) 'company_logo': _companyLogoBase64,
         'team_members': teamPayload.isEmpty ? [] : teamPayload,
       });
+
+      final newLogo = updated['company_logo_url']?.toString() ??
+          updated['company_logo']?.toString();
+      if (newLogo != null && newLogo.trim().isNotEmpty) {
+        AppSession.companyLogoNotifier.value = newLogo.trim();
+      }
 
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -174,7 +329,7 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Edit company profile'),
-        backgroundColor: AppColors.accent,
+        backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         actions: [
           TextButton(
@@ -205,6 +360,8 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
             'Tell candidates about your company. Complete profiles get more trust.',
             style: tt.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
+          const SizedBox(height: 20),
+          _buildCompanyLogoCard(),
           const SizedBox(height: 20),
           _field('Company name *', _nameCtrl),
           Padding(
@@ -243,26 +400,31 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('Company bio', style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _bioCtrl,
-            maxLines: 5,
-            decoration: const InputDecoration(
-              hintText: 'Culture, mission, size, awards…',
-              border: OutlineInputBorder(),
-            ),
-          ),
           const SizedBox(height: 16),
-          Text('What we do', style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _whatWeDoCtrl,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: 'Products, services, who you help',
-              border: OutlineInputBorder(),
-            ),
+          _buildSectionHeader('About company', Icons.business_outlined),
+          const SizedBox(height: 12),
+          _buildTextArea(
+            _bioCtrl,
+            'Describe your company culture, mission, and focus...',
+          ),
+
+          const SizedBox(height: 28),
+          _buildSectionHeader('Company Benefits', Icons.card_giftcard_rounded),
+          const SizedBox(height: 12),
+          _buildTextArea(
+            _benefitsCtrl,
+            'Health insurance, free snacks, remote options...',
+          ),
+
+          const SizedBox(height: 28),
+          _buildSectionHeader(
+            'Salary Insights & Perks',
+            Icons.trending_up_rounded,
+          ),
+          const SizedBox(height: 12),
+          _buildTextArea(
+            _salaryInsightsCtrl,
+            'Performance bonus, stock options, travel allowance...',
           ),
           const SizedBox(height: 24),
           Row(
@@ -340,10 +502,10 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
           FilledButton(
             onPressed: _saving ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accent,
+              backgroundColor: AppColors.primary,
               padding: const EdgeInsets.symmetric(vertical: 16),
             ),
-            child: const Text('Save company profile'),
+            child: const Text('Save changes'),
           ),
         ],
       ),
@@ -367,6 +529,48 @@ class _EmployerCompanyEditScreenState extends State<EmployerCompanyEditScreen> {
           labelText: label,
           hintText: hint,
           border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, IconData icon) {
+    return Row(
+      children: [
+        Icon(icon, color: AppColors.primary, size: 20),
+        const SizedBox(width: 10),
+        Text(
+          title,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTextArea(TextEditingController ctrl, String hint) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: TextField(
+        controller: ctrl,
+        maxLines: 5,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.all(20),
         ),
       ),
     );

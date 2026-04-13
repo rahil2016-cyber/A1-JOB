@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/job.dart';
 import '../models/seeker_profile.dart';
 import '../screens/job_seeker/packages_screen.dart';
+import '../screens/job_seeker/my_resumes_screen.dart';
 import '../services/app_session.dart';
 import '../services/job_seeker_api_service.dart';
 import '../utils/app_colors.dart';
@@ -22,9 +23,15 @@ Future<bool> showApplyJobSheet(BuildContext context, Job job) async {
 
   final jobId = job.id;
 
+  String? primaryResumeTitle;
   try {
     final raw = await JobSeekerApiService.instance.getSeekerProfile();
     final summary = SeekerProfileSummary.fromJson(raw);
+    
+    final pr = raw['primary_resume_draft'];
+    if (pr is Map) {
+      primaryResumeTitle = pr['title']?.toString();
+    }
     if (!summary.canApply) {
       if (!context.mounted) return false;
       final go = await showDialog<bool>(
@@ -131,8 +138,88 @@ Future<bool> showApplyJobSheet(BuildContext context, Job job) async {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  if (primaryResumeTitle != null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.primary.withOpacity(0.1)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.description_rounded, color: AppColors.primary, size: 20),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Linked Resume',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textHint),
+                                ),
+                                Text(
+                                  primaryResumeTitle,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => const MyResumesScreen()),
+                              );
+                            },
+                            child: const Text('Change', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 20),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Text(
+                                  'No resume linked to your profile.',
+                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(builder: (_) => const MyResumesScreen()),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: Colors.orange.shade800),
+                                foregroundColor: Colors.orange.shade800,
+                              ),
+                              child: const Text('Go to My Resumes'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 10),
                   Text(
-                    'Tip: add a resume link in Profile so employers can open it from your application.',
+                    'The selected resume will be shown to ${job.companyName}.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.textHint,
                         ),

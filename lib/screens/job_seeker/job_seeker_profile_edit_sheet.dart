@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:convert';
 import 'dart:io';
 import '../../services/job_seeker_api_service.dart';
 import '../../utils/app_colors.dart';
+import '../../utils/media_url.dart';
 import '../../widgets/industry_type_dropdown.dart';
 
 class _EduRow {
@@ -43,6 +46,74 @@ class _EduRow {
   }
 }
 
+class _InternshipRow {
+  _InternshipRow({
+    String org = '',
+    String role = '',
+    String dur = '',
+    String desc = '',
+  }) : organization = TextEditingController(text: org),
+       role = TextEditingController(text: role),
+       duration = TextEditingController(text: dur),
+       description = TextEditingController(text: desc);
+
+  final TextEditingController organization;
+  final TextEditingController role;
+  final TextEditingController duration;
+  final TextEditingController description;
+
+  void dispose() {
+    organization.dispose();
+    role.dispose();
+    duration.dispose();
+    description.dispose();
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'organization': organization.text.trim(),
+      'role': role.text.trim(),
+      'duration': duration.text.trim(),
+      'description': description.text.trim(),
+    };
+  }
+}
+
+class _ProjectRow {
+  _ProjectRow({
+    String name = '',
+    String link = '',
+    String desc = '',
+  }) : title = TextEditingController(text: name),
+       link = TextEditingController(text: link),
+       description = TextEditingController(text: desc);
+
+  final TextEditingController title;
+  final TextEditingController link;
+  final TextEditingController description;
+
+  void dispose() {
+    title.dispose();
+    link.dispose();
+    description.dispose();
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'title': title.text.trim(),
+      'link': link.text.trim(),
+      'description': description.text.trim(),
+    };
+  }
+}
+
+class _AchievementRow {
+  _AchievementRow({String val = ''}) : controller = TextEditingController(text: val);
+  final TextEditingController controller;
+  void dispose() => controller.dispose();
+  String toJson() => controller.text.trim();
+}
+
 /// Scrollable edit form for job seeker profile (education + industry type).
 class JobSeekerProfileEditSheet extends StatefulWidget {
   const JobSeekerProfileEditSheet({
@@ -68,12 +139,26 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
   late final TextEditingController _minSalCtrl;
   late final TextEditingController _maxSalCtrl;
   late final TextEditingController _skillsCtrl;
+  late final TextEditingController _portfolioCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _dobCtrl;
+  String? _gender;
 
   String? _industryType;
   final List<_EduRow> _education = [];
+  final List<_InternshipRow> _internships = [];
+  final List<_ProjectRow> _projects = [];
+  final List<_AchievementRow> _achievements = [];
   bool _saving = false;
   bool _uploadingResume = false;
   String? _resumeUrl;
+
+  static const int _maxPhotoBytes = 2 * 1024 * 1024; // ~2MB
+  final ImagePicker _imagePicker = ImagePicker();
+  String? _profilePhotoUrl;
+  XFile? _pickedProfilePhoto;
+  String? _profilePhotoBase64;
 
   @override
   void initState() {
@@ -99,6 +184,13 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
           ? (p['skills'] as List).map((e) => e.toString()).join(', ')
           : '',
     );
+    _portfolioCtrl = TextEditingController(text: p['portfolio_url']?.toString() ?? '');
+    _phoneCtrl = TextEditingController(text: p['phone']?.toString() ?? '');
+    _emailCtrl = TextEditingController(text: p['email']?.toString() ?? '');
+    _dobCtrl = TextEditingController(text: p['dob']?.toString() ?? '');
+    _gender = p['gender']?.toString();
+    if (_gender != null && _gender!.isEmpty) _gender = null;
+
     _industryType = p['industry_type']?.toString();
     if (_industryType != null && _industryType!.isEmpty) {
       _industryType = null;
@@ -125,8 +217,46 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
       _education.add(_EduRow());
     }
 
+    final ints = p['internships'];
+    if (ints is List) {
+      for (final i in ints) {
+        if (i is Map) {
+          final m = Map<String, dynamic>.from(i);
+          _internships.add(
+            _InternshipRow(
+              org: m['organization']?.toString() ?? '',
+              role: m['role']?.toString() ?? '',
+              dur: m['duration']?.toString() ?? '',
+              desc: m['description']?.toString() ?? '',
+            ),
+          );
+        }
+      }
+    }
+
+    final projs = p['projects'];
+    if (projs is List) {
+      for (final pr in projs) {
+        if (pr is Map) {
+          final m = Map<String, dynamic>.from(pr);
+          _projects.add(
+            _ProjectRow(
+              name: m['title']?.toString() ?? m['name']?.toString() ?? '',
+              link: m['link']?.toString() ?? '',
+              desc: m['description']?.toString() ?? '',
+            ),
+          );
+        }
+      }
+    }
+
     final r = p['resume_url']?.toString();
     _resumeUrl = (r != null && r.trim().isNotEmpty) ? r.trim() : null;
+
+    final rawPhoto = p['profile_photo_url']?.toString() ??
+        p['profile_photo']?.toString();
+    final trimmed = rawPhoto?.trim() ?? '';
+    _profilePhotoUrl = trimmed.isNotEmpty ? trimmed : null;
   }
 
   @override
@@ -139,10 +269,47 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
     _minSalCtrl.dispose();
     _maxSalCtrl.dispose();
     _skillsCtrl.dispose();
+    _portfolioCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _dobCtrl.dispose();
     for (final r in _education) {
       r.dispose();
     }
+    for (final r in _internships) {
+      r.dispose();
+    }
+    for (final r in _projects) {
+      r.dispose();
+    }
+    for (final r in _achievements) {
+      r.dispose();
+    }
     super.dispose();
+  }
+
+  void _addAchievement() => setState(() => _achievements.add(_AchievementRow()));
+  void _removeAchievement(int i) {
+    setState(() {
+      final r = _achievements.removeAt(i);
+      r.dispose();
+    });
+  }
+
+  void _addInternship() => setState(() => _internships.add(_InternshipRow()));
+  void _removeInternship(int i) {
+    setState(() {
+      final r = _internships.removeAt(i);
+      r.dispose();
+    });
+  }
+
+  void _addProject() => setState(() => _projects.add(_ProjectRow()));
+  void _removeProject(int i) {
+    setState(() {
+      final r = _projects.removeAt(i);
+      r.dispose();
+    });
   }
 
   void _addEducation() {
@@ -193,7 +360,27 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
         'skills': skills.isEmpty ? null : skills,
         'industry_type': _industryType,
         'education': eduPayload.isEmpty ? null : eduPayload,
+        'internships': _internships
+            .map((r) => r.toJson())
+            .where((m) => m.values.any((v) => v.toString().trim().isNotEmpty))
+            .toList(),
+        'projects': _projects
+            .map((r) => r.toJson())
+            .where((m) => m.values.any((v) => v.toString().trim().isNotEmpty))
+            .toList(),
+        'achievements': _achievements
+            .map((r) => r.toJson())
+            .where((v) => v.isNotEmpty)
+            .toList(),
+        'portfolio_url': _portfolioCtrl.text.trim().isEmpty ? null : _portfolioCtrl.text.trim(),
+        'phone': _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+        'email': _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
+        'dob': _dobCtrl.text.trim().isEmpty ? null : _dobCtrl.text.trim(),
+        'gender': _gender,
       };
+      if (_profilePhotoBase64 != null) {
+        body['profile_photo'] = _profilePhotoBase64;
+      }
       body.removeWhere((k, v) => v == null);
 
       await JobSeekerApiService.instance.updateSeekerProfile(body);
@@ -256,6 +443,142 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
     }
   }
 
+  Future<void> _pickProfilePhoto() async {
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+        maxWidth: 512,
+        maxHeight: 512,
+      );
+      if (picked == null) return;
+
+      final file = File(picked.path);
+      final bytes = await file.readAsBytes();
+      if (bytes.lengthInBytes > _maxPhotoBytes) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Photo too large (max ~2MB). Please select a smaller one.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      setState(() {
+        _pickedProfilePhoto = picked;
+        _profilePhotoBase64 = base64Encode(bytes);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.error),
+      );
+    }
+  }
+
+  Widget _buildProfilePhotoCard() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final avatarSize =
+            (constraints.maxWidth * 0.22).clamp(72.0, 120.0).toDouble();
+
+        ImageProvider? provider;
+        if (_pickedProfilePhoto != null) {
+          provider = FileImage(File(_pickedProfilePhoto!.path));
+        } else {
+          final resolved = MediaUrl.resolve(_profilePhotoUrl);
+          if (resolved != null) {
+            provider = NetworkImage(resolved);
+          }
+        }
+
+        final hasExisting = provider != null;
+        final label =
+            _pickedProfilePhoto != null ? 'Replace' : (hasExisting ? 'Replace' : 'Upload');
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.primaryLight.withOpacity(0.25),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Stack(
+                alignment: Alignment.bottomRight,
+                children: [
+                  CircleAvatar(
+                    radius: avatarSize / 2,
+                    backgroundColor: Colors.white,
+                    backgroundImage: provider,
+                    child: provider == null
+                        ? Icon(Icons.person_rounded,
+                            size: avatarSize * 0.48, color: AppColors.primary)
+                        : null,
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.18),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.edit_rounded,
+                          size: 18, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Profile photo',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'This photo will appear on your profile for employers.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _pickProfilePhoto,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(label),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).viewInsets.bottom;
@@ -298,6 +621,47 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _buildProfilePhotoCard(),
+                  const SizedBox(height: 20),
+
+                  // BASIC INFO
+                  const Text('Personal Info', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Phone Number', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Email Address', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _dobCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Date of Birth',
+                      hintText: 'e.g. 1995-05-20',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: _gender,
+                    decoration: const InputDecoration(
+                      labelText: 'Gender',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    ),
+                    items: ['Male', 'Female', 'Prefer not to say']
+                        .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _gender = v),
+                  ),
+                  const SizedBox(height: 20),
+
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -370,6 +734,15 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
                     decoration: const InputDecoration(
                       labelText: 'Bio',
                       alignLabelWithHint: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _portfolioCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Portfolio / Website Link',
+                      hintText: 'e.g. https://myportfolio.com',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -483,7 +856,224 @@ class _JobSeekerProfileEditSheetState extends State<JobSeekerProfileEditSheet> {
                       ),
                     );
                   }),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 20),
+
+                  // INTERNSHIPS
+                  Row(
+                    children: [
+                      Text(
+                        'Internships',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _addInternship,
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Add your internship experience — role, organization, duration and description.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textHint),
+                  ),
+                  const SizedBox(height: 10),
+                  ...List.generate(_internships.length, (i) {
+                    final r = _internships[i];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Text('Internship ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                const Spacer(),
+                                IconButton(
+                                  onPressed: () => _removeInternship(i),
+                                  icon: Icon(Icons.delete_outline_rounded, color: Colors.red.shade400),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: r.role,
+                              decoration: const InputDecoration(
+                                labelText: 'Role (e.g. Flutter Intern)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: r.organization,
+                              decoration: const InputDecoration(
+                                labelText: 'Organization / Company',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: r.duration,
+                              decoration: const InputDecoration(
+                                labelText: 'Duration (e.g. 3 months)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: r.description,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Description',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+
+                  const SizedBox(height: 20),
+
+                  // PROJECTS
+                  Row(
+                    children: [
+                      Text(
+                        'Projects',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _addProject,
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Add your personal or professional projects — name, link and what you built.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textHint),
+                  ),
+                  const SizedBox(height: 10),
+                  ...List.generate(_projects.length, (i) {
+                    final r = _projects[i];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Text('Project ${i + 1}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                const Spacer(),
+                                IconButton(
+                                  onPressed: () => _removeProject(i),
+                                  icon: Icon(Icons.delete_outline_rounded, color: Colors.red.shade400),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: r.title,
+                              decoration: const InputDecoration(
+                                labelText: 'Project Name',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: r.link,
+                              decoration: const InputDecoration(
+                                labelText: 'Project Link (optional)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: r.description,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Description',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+
+                  const SizedBox(height: 20),
+
+                  // ACHIEVEMENTS
+                  Row(
+                    children: [
+                      Text(
+                        'Achievements',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _addAchievement,
+                        icon: const Icon(Icons.add_rounded, size: 20),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Add your awards, certifications and professional recognition.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.textHint),
+                  ),
+                  const SizedBox(height: 10),
+                  ...List.generate(_achievements.length, (i) {
+                    final r = _achievements[i];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: r.controller,
+                                decoration: const InputDecoration(
+                                  labelText: 'Achievement',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              onPressed: () => _removeAchievement(i),
+                              icon: Icon(Icons.delete_outline_rounded, color: Colors.red.shade400),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 12),
+                  const Divider(),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(

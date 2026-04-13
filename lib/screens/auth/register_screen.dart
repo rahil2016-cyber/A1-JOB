@@ -6,6 +6,7 @@ import '../../widgets/custom_button.dart';
 import '../../widgets/otp_input_field.dart';
 import '../../utils/app_colors.dart';
 import '../../widgets/app_logo.dart';
+import '../../widgets/brand_dream_job_tagline.dart';
 import '../job_seeker/job_seeker_home.dart';
 import '../employer/employer_home.dart';
 import 'job_seeker_otp_login.dart';
@@ -169,19 +170,25 @@ class _RegisterScreenState extends State<RegisterScreen> with SingleTickerProvid
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    const Row(
                       children: [
                         AppLogo(),
-                        const SizedBox(width: 12),
-                        Text(
-                          'JOBALLOCATE',
-                          style: textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            color: _isJobSeeker || _step == 1 ? AppColors.primary : AppColors.accent,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
                       ],
+                    ),
+                    const SizedBox(height: 16),
+                    BrandDreamJobTagline(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      textAlign: TextAlign.start,
+                      headlineStyle: textTheme.titleSmall?.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      taglineStyle: textTheme.titleSmall?.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.2,
+                      ),
+                      spacing: 6,
                     ),
                     const SizedBox(height: 20),
                     Text(
@@ -409,6 +416,17 @@ class _RegisterScreenState extends State<RegisterScreen> with SingleTickerProvid
           decoration: const InputDecoration(
             hintText: 'https://',
             prefixIcon: Icon(Icons.language_rounded, color: AppColors.accent),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _label('GST number (optional)', textTheme),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _gstController,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(
+            hintText: 'e.g. 27ABCDE1234F1Z5',
+            prefixIcon: Icon(Icons.receipt_long_rounded, color: AppColors.accent),
           ),
         ),
         const SizedBox(height: 18),

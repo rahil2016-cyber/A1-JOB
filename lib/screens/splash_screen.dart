@@ -4,6 +4,7 @@ import 'job_seeker/job_seeker_home.dart';
 import '../services/app_session.dart';
 import '../utils/app_colors.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/brand_dream_job_tagline.dart';
 
 class SplashScreen extends StatefulWidget {
   /// Shown when there is no saved session (or unknown role).
@@ -131,18 +132,20 @@ class _SplashScreenState extends State<SplashScreen>
               position: _textSlide,
               child: FadeTransition(
                 opacity: _textOpacity,
-                child: Column(
-                  children: [
-                    const Text(
-                      'Find your dream job today',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
+                child: const BrandDreamJobTagline(
+                  headlineStyle: TextStyle(
+                    fontSize: 18,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.2,
+                  ),
+                  taglineStyle: TextStyle(
+                    fontSize: 16,
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                  ),
+                  spacing: 10,
                 ),
               ),
             ),

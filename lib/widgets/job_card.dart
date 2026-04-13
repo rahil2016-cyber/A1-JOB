@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../models/job.dart';
 import '../../utils/app_colors.dart';
 import '../../constants/industry_types.dart';
@@ -65,18 +66,43 @@ class JobCardWidget extends StatelessWidget {
                         color: AppColors.primaryLight,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Center(
-                        child: Text(
-                          job.companyName.isNotEmpty
-                              ? job.companyName[0].toUpperCase()
-                              : 'C',
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: job.companyLogoUrl != null
+                          ? CachedNetworkImage(
+                              imageUrl: job.companyLogoUrl!,
+                              fit: BoxFit.cover,
+                              placeholder: (context, url) => const Center(
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              ),
+                              errorWidget: (context, url, error) => Center(
+                                child: Text(
+                                  job.companyName.isNotEmpty
+                                      ? job.companyName[0].toUpperCase()
+                                      : 'C',
+                                  style: const TextStyle(
+                                    color: AppColors.primary,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Text(
+                                job.companyName.isNotEmpty
+                                    ? job.companyName[0].toUpperCase()
+                                    : 'C',
+                                style: const TextStyle(
+                                  color: AppColors.primary,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -96,7 +122,8 @@ class JobCardWidget extends StatelessWidget {
                           Text(
                             job.companyName,
                             style: textTheme.bodyMedium?.copyWith(
-                              color: AppColors.textSecondary,
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
@@ -111,7 +138,7 @@ class JobCardWidget extends StatelessWidget {
                               : Icons.bookmark_border_rounded,
                           color: isBookmarked
                               ? AppColors.primary
-                              : AppColors.textHint,
+                              : AppColors.textPrimary,
                           size: 26,
                         ),
                       ),
@@ -185,8 +212,8 @@ class JobCardWidget extends StatelessWidget {
                         child: Text(
                           skill,
                           style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.accent,
                           ),
                         ),
@@ -212,7 +239,7 @@ class JobCardWidget extends StatelessWidget {
                       child: Text(
                         job.experienceDisplay.toUpperCase(),
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: AppColors.primary,
                           letterSpacing: 0.5,
@@ -223,12 +250,13 @@ class JobCardWidget extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.visibility_outlined,
-                            size: 14, color: AppColors.textHint),
+                            size: 14, color: AppColors.textPrimary),
                         const SizedBox(width: 4),
                         Text(
                           '${job.viewsCount}',
                           style: textTheme.bodySmall?.copyWith(
-                            color: AppColors.textHint,
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
@@ -237,12 +265,13 @@ class JobCardWidget extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.people_outline_rounded,
-                            size: 14, color: AppColors.textHint),
+                            size: 14, color: AppColors.textPrimary),
                         const SizedBox(width: 4),
                         Text(
                           '${job.applicationsCount} applied',
                           style: textTheme.bodySmall?.copyWith(
-                            color: AppColors.textHint,
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -320,8 +349,8 @@ class JobCardWidget extends StatelessWidget {
           label,
           style: const TextStyle(
             fontSize: 12,
-            color: AppColors.textSecondary,
-            fontWeight: FontWeight.w500,
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ],

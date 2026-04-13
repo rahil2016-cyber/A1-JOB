@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../../models/job.dart';
 import '../../services/app_session.dart';
 import '../../services/job_seeker_api_service.dart';
@@ -218,16 +219,49 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Center(
-                              child: Text(
-                                _job.companyName.isNotEmpty
-                                    ? _job.companyName[0].toUpperCase()
-                                    : 'C',
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
+                              child: _job.companyLogoUrl != null
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: CachedNetworkImage(
+                                        imageUrl: _job.companyLogoUrl!,
+                                        fit: BoxFit.cover,
+                                        width: 56,
+                                        height: 56,
+                                        placeholder: (context, url) =>
+                                            const Center(
+                                          child: SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          ),
+                                        ),
+                                        errorWidget: (context, url, error) =>
+                                            Center(
+                                          child: Text(
+                                            _job.companyName.isNotEmpty
+                                                ? _job.companyName[0]
+                                                    .toUpperCase()
+                                                : 'C',
+                                            style: const TextStyle(
+                                              color: AppColors.primary,
+                                              fontSize: 26,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : Text(
+                                      _job.companyName.isNotEmpty
+                                          ? _job.companyName[0].toUpperCase()
+                                          : 'C',
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -272,165 +306,96 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Quick Info Cards
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildInfoTile(
-                          icon: Icons.location_on_outlined,
-                          title: 'Location',
-                          value: _job.location,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildInfoTile(
-                          icon: Icons.access_time_rounded,
-                          title: 'Job Type',
-                          value: _job.jobType.replaceAll('_', ' '),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildInfoTile(
-                          icon: Icons.currency_rupee_rounded,
-                          title: 'Salary',
-                          value: _job.salaryRange,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildInfoTile(
-                          icon: Icons.trending_up_rounded,
-                          title: 'Experience',
-                          value: _job.experienceDisplay,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_job.industryType != null &&
-                      _job.industryType!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildInfoTile(
-                            icon: Icons.category_outlined,
-                            title: 'Industry',
-                            value: industryTypeLabel(_job.industryType),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-
-                  const SizedBox(height: 28),
-
                   // Stats Row
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withOpacity(0.4),
-                      borderRadius: BorderRadius.circular(14),
+                      color: AppColors.primary.withOpacity(0.05),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.primary.withOpacity(0.1)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
                         _buildStatItem('${_job.viewsCount}', 'Views'),
-                        Container(
-                          width: 1,
-                          height: 30,
-                          color: AppColors.primary.withOpacity(0.2),
-                        ),
-                        _buildStatItem(
-                            '${_job.applicationsCount}', 'Applied'),
-                        Container(
-                          width: 1,
-                          height: 30,
-                          color: AppColors.primary.withOpacity(0.2),
-                        ),
+                        Container(width: 1, height: 32, color: AppColors.primary.withOpacity(0.1)),
+                        _buildStatItem('${_job.applicationsCount}', 'Applied'),
+                        Container(width: 1, height: 32, color: AppColors.primary.withOpacity(0.1)),
                         _buildStatItem(_job.postedAgoLabel, 'Posted'),
                       ],
                     ),
                   ),
 
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 24),
+
+                  // Quick Info Grid
+                  _buildQuickInfoGrid(),
+
+                  const SizedBox(height: 32),
 
                   // Skills Required
                   Text(
                     'Skills Required',
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_job.skills.isEmpty)
+                    Text('General skills', style: textTheme.bodyMedium?.copyWith(color: AppColors.textHint, fontStyle: FontStyle.italic))
+                  else
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: _job.skills.map((skill) => _buildSkillChip(skill)).toList(),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: _job.skills.map((skill) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: AppColors.accentLight,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          skill,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.accent,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
 
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 32),
 
                   // Job Description
-                  Text(
-                    'Job Description',
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
+                  _buildSectionTitle('Job Description', textTheme),
+                  const SizedBox(height: 12),
                   Text(
                     _job.description,
-                    style: textTheme.bodyLarge?.copyWith(
-                      color: AppColors.textSecondary,
-                      height: 1.7,
-                    ),
+                    style: textTheme.bodyLarge?.copyWith(color: AppColors.textSecondary, height: 1.6),
                   ),
 
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 32),
+
+                  // Benefits & Salary Perks (Consolidated)
+                  if ((_job.benefits != null && _job.benefits!.trim().isNotEmpty) ||
+                      (_job.salaryInsights != null && _job.salaryInsights!.trim().isNotEmpty)) ...[
+                    _buildSectionTitle('Benefits & Perks', textTheme),
+                    const SizedBox(height: 16),
+                    if (_job.benefits != null && _job.benefits!.trim().isNotEmpty)
+                      _buildBulletList(_job.benefits!, textTheme),
+                    if (_job.salaryInsights != null && _job.salaryInsights!.trim().isNotEmpty)
+                      _buildBulletList(_job.salaryInsights!, textTheme),
+                    const SizedBox(height: 32),
+                  ],
 
                   // Requirements
+                  _buildSectionTitle('Requirements', textTheme),
+                  const SizedBox(height: 12),
                   Text(
-                    'Requirements',
-                    style: textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    _job.requirements.trim().isEmpty
-                        ? 'Not specified'
-                        : _job.requirements,
+                    _job.requirements.trim().isEmpty ? 'Contact employer for details' : _job.requirements,
                     style: textTheme.bodyLarge?.copyWith(
                       color: AppColors.textSecondary,
-                      height: 1.7,
-                      fontStyle: _job.requirements.trim().isEmpty
-                          ? FontStyle.italic
-                          : FontStyle.normal,
+                      height: 1.6,
+                      fontStyle: _job.requirements.trim().isEmpty ? FontStyle.italic : FontStyle.normal,
                     ),
                   ),
+
+                  const SizedBox(height: 32),
+
+                  // About Company
+                  if (_job.aboutCompany != null && _job.aboutCompany!.trim().isNotEmpty) ...[
+                    _buildSectionTitle('About ${_job.companyName}', textTheme),
+                    const SizedBox(height: 12),
+                    Text(
+                      _job.aboutCompany!,
+                      style: textTheme.bodyLarge?.copyWith(color: AppColors.textSecondary, height: 1.6),
+                    ),
+                    const SizedBox(height: 32),
+                  ],
 
                   if (_job.applicationDeadlineAt != null ||
                       _job.maxApplications != null) ...[
@@ -668,6 +633,139 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             fontWeight: FontWeight.w500,
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildBulletList(String text, TextTheme textTheme) {
+    if (text.trim().isEmpty) return const SizedBox.shrink();
+    final lines = text
+        .split(RegExp(r'\n|,'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: lines.map((line) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  line,
+                  style: textTheme.bodyLarge?.copyWith(
+                    color: AppColors.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildSectionTitle(String title, TextTheme textTheme) {
+    return Text(
+      title,
+      style: textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+      ),
+    );
+  }
+
+  Widget _buildSkillChip(String skill) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.accentLight,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        skill,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.accent,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickInfoGrid() {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildInfoTile(
+                icon: Icons.location_on_outlined,
+                title: 'Location',
+                value: _job.location.isEmpty ? 'Remote' : _job.location,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildInfoTile(
+                icon: Icons.access_time_rounded,
+                title: 'Job Type',
+                value: _job.jobType.replaceAll('_', ' '),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _buildInfoTile(
+                icon: Icons.currency_rupee_rounded,
+                title: 'Salary',
+                value: _job.salaryRange,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildInfoTile(
+                icon: Icons.trending_up_rounded,
+                title: 'Experience',
+                value: _job.experienceDisplay,
+              ),
+            ),
+          ],
+        ),
+        if (_job.industryType != null && _job.industryType!.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildInfoTile(
+                  icon: Icons.category_outlined,
+                  title: 'Industry',
+                  value: industryTypeLabel(_job.industryType),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
